@@ -1,0 +1,19 @@
+"""int4 experts (compressed-tensors pack-quantized: asymmetric, bf16 scale and 4-bit zero point per 128 inputs) on
+sm_80 and newer: Triton kernels with bf16 activations (W4A16) on the GPU, an AVX2 kernel with int8 activations for
+CPU-served experts. Interface: apareto_loader/backends/base.py."""
+from .engine import Compute
+from .layout import FIELDS, TRANSFORM, checkpoint_fields, dequant_host_record, field_shapes, kernel_ready
+
+NAME = "int4"
+GPU = "compute capability 8.0 or newer (Ampere and later): Triton kernels"
+HOST_FIELDS = ("w13", "s13", "z13", "w2", "s2", "z2")
+CPU_OFFSET_FIELDS = ("w13", "s13", "z13", "w2", "s2", "z2")
+
+
+def supports(capability):
+    return tuple(capability) >= (8, 0)
+
+
+def layer_constants(checkpoint, ranking):
+    """No per-layer constants: activations stay bf16, and every scale lives in the record."""
+    return None

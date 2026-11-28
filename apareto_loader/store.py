@@ -37,6 +37,10 @@ EXPERT_FORMATS = {
                            "global_scale": "weight_global_scale", "input_scale": "input_global_scale"},
     "modelopt": {"packed": "weight", "block_scale": "weight_scale",
                  "global_scale": "weight_scale_2", "input_scale": "input_scale"},
+    # int4 (compressed-tensors "pack-quantized", asymmetric, groups of 128 along the input): eight 4-bit values per
+    # int32 word, a bf16 scale and a 4-bit zero point per (row, group). No activation scale.
+    "compressed-tensors-int4": {"packed": "weight_packed", "block_scale": "weight_scale",
+                                 "zero_point": "weight_zero_point", "shape": "weight_shape"},
 }
 
 
