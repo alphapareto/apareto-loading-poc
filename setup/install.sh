@@ -90,7 +90,7 @@ if [ "$PREBUILD" = 1 ]; then
   MAX_JOBS="${MAX_JOBS:-4}" TORCH_CUDA_ARCH_LIST=12.0 "$PY" - <<'EOF'
 import time
 t = time.time()
-from apareto_loader.vllm027 import moe_slots
+from apareto_loader.backends.nvfp4 import moe_slots
 moe_slots.load()
 print(f'  moe_slots built ({time.time() - t:.0f} s)')
 t = time.time()

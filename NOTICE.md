@@ -33,7 +33,7 @@ SOFTWARE.
 
 ## FlashInfer (Apache License 2.0)
 
-`apareto_loader/vllm027/moe_slots.py` builds a separate MoE kernel module from the FlashInfer sources installed
+`apareto_loader/backends/nvfp4/moe_slots.py` builds a separate MoE kernel module from the FlashInfer sources installed
 with vLLM, after applying the edits listed in that file. To match the lines it edits, the file quotes short
 excerpts of those sources. FlashInfer itself is not distributed with this repository and the installed copy is
 not modified.

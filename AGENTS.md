@@ -23,7 +23,9 @@ LiveCodeBench v6.
 
 ```
 apareto_loader/            core library: config, store and layer store, bank, selector adapter, taps, think mode
-apareto_loader/vllm027/    the vLLM 0.27 plugin: loader, model, worker, scheduler, middleware, MoE kernels, nudging (ladder)
+apareto_loader/backends/   what depends on the experts' weight format and GPU, behind one interface (base.py)
+  nvfp4/                   NVFP4 experts on SM120: record transform, FlashInfer MoE slot kernel (moe_slots.py)
+apareto_loader/vllm027/    the vLLM 0.27 plugin: loader, model, worker, scheduler, middleware, nudging (ladder)
   cpu_experts_src/         C++/CUDA sources for the CPU-served experts of the rescue (JIT-built on first use)
 config/                    profiles.json: server options and R* bundles of the code profile and its 16/12/8 GB variants; ladder.json: the nudging
                            ladder; vllm-0.27.1-stock.sha256: the reference stock-vLLM manifest
@@ -56,7 +58,7 @@ dependency and is never vendored or patched.
   classes by name (`--audit --worker-cls … --scheduler-cls …`); keep audit code out of the package.
 - Only thinking requests are served: the middleware and the worker refuse thinking-off, `select=false`,
   other-budget and unselectable requests with an error, and the server keeps serving.
-- The one kernel-level change, `vllm027/moe_slots.py`, JIT-builds its own FlashInfer module from patched
+- The one kernel-level change, `backends/nvfp4/moe_slots.py`, JIT-builds its own FlashInfer module from patched
   copies of three SM120 sources; stock FlashInfer is untouched.
 
 ## Rules
@@ -96,6 +98,14 @@ dependency and is never vendored or patched.
 - The repository holds code and R\* bundles only. `scripts/local_env.sh` keeps every cache (HF, torch, triton,
   vLLM, flashinfer, uv, tmp) in `$APARETO_HOME/cache`; venvs and run outputs live in `$APARETO_HOME` too, never in
   the tree. Servers expect it to be sourced.
+
+## Expert backends
+
+- Code that depends on the experts' weight format or on the GPU that computes them lives in
+  `apareto_loader/backends/<format>/` and nowhere else; everything outside `backends/` is shared and never branches
+  on the format. A backend is named for its weight format and declares the GPUs it runs on in code.
+- The backend is chosen once at boot from the checkpoint's expert tensors (never its name), checked against the
+  GPU and against the layer store's transform, and bound: the bank engine calls its methods directly.
 
 ## Code and comment style
 

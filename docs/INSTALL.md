@@ -58,7 +58,7 @@ them, so a plain `vllm serve` in the same venv is unaffected.
 
 Two components are compiled on first use:
 
-- `apareto_loader/vllm027/moe_slots.py` builds its own FlashInfer CUTLASS MoE module from patched copies of
+- `apareto_loader/backends/nvfp4/moe_slots.py` builds its own FlashInfer CUTLASS MoE module from patched copies of
   three SM120 sources. It indexes resident slots instead of all 256 experts. The stock FlashInfer stays as
   installed.
 - `apareto_loader/vllm027/cpu_experts.py` builds the CPU-expert server (C++ and CUDA, in

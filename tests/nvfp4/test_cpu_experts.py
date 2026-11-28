@@ -44,7 +44,7 @@ mutations      deleting the fallback (finish without it) must fail P3 fallback; 
                P1 multi (both checked by running the check on a broken input).
 
   systemd-run --user --scope -p MemoryMax=16G env MAX_JOBS=2 CUDA_VISIBLE_DEVICES=1 \
-      ~/.apareto/venv/bin/python tests/test_cpu_experts.py --tag <fresh>
+      ~/.apareto/venv/bin/python tests/nvfp4/test_cpu_experts.py --tag <fresh>
 """
 import argparse
 from datetime import datetime, timezone
@@ -57,7 +57,7 @@ import traceback
 import numpy as np
 import torch
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from apareto_loader import paths
 from apareto_loader.layer_store import LayerStore, inverse_record

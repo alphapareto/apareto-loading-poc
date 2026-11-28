@@ -258,7 +258,7 @@ registered through the `vllm.general_plugins` entry point and selected by launch
 | scheduler | `--scheduler-cls …scheduler.AsyncBankScheduler` | async scheduling with the spacer and probe lookahead; pause and resume |
 | middleware | `--middleware …middleware.BankControlMiddleware` | per-request control (`vllm_xargs`): refuses thinking-off, `select=false` and other-budget requests; attaches the nudging ladder |
 | logits processor | `--logits-processors …ladder:LadderLogitsProcessor` | nudging ([§5](#5-nudging)) |
-| MoE kernel | `vllm027/moe_slots.py` | a separately built FlashInfer module that indexes resident slots and host copies |
+| MoE kernel | `backends/nvfp4/moe_slots.py` | a separately built FlashInfer module that indexes resident slots and host copies (the backend for NVFP4 checkpoints; `backends/` holds everything that depends on the expert format) |
 | CPU experts | `vllm027/cpu_experts.py` | the rescue's CPU path (C++/CUDA sources in `cpu_experts_src/`, built on first use) |
 
 `scripts/serve_bank.py` is the launcher (it builds the vLLM options), and `scripts/serve.py` runs it with a
@@ -272,5 +272,5 @@ checkpoint and the bundles against their manifests, then serves one warm-up requ
   warm-up request.
 - **Every selection:** the keep-set has exactly the budget's size and the quota's per-layer counts.
 - **Offline gates** (`tests/`): the quota at every budget (`test_quota.py`), the bundles (`check_bundles.py`),
-  the CPU-expert and rescue kernels against their references (`test_cpu_experts.py`), and a
+  the CPU-expert and rescue kernels against their references (`nvfp4/test_cpu_experts.py`), and a
   served run's rescues against the rule (`check_rescue_log.py`, on a run booted with `--routing-log`).

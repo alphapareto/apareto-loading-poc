@@ -13,7 +13,11 @@ The server is a C++ thread with a worker pool pinned to the given cores; it read
 tier (their host_table addresses are host addresses: the tier is registered, UVA).
 
 Built with torch's cpp_extension on first use (sm_120 machine code, AVX2); the build runs in the worker process,
-so build it once beforehand in a capped scope (tests/test_cpu_experts.py does).
+so build it once beforehand in a capped scope (tests/nvfp4/test_cpu_experts.py does).
+
+The sources hold both the format-independent part (server, worker pool, ring, rescue rule) and the NVFP4
+arithmetic (the AVX2 expert kernel and the GPU timeout fallback); the arithmetic moves into the backends
+(apareto_loader/backends) when a second format's CPU kernel joins it.
 """
 import os
 from pathlib import Path
@@ -189,46 +193,10 @@ class CpuExperts:
         self.m.stop()
 
 
-_E2M1 = None
-
-
-def dequant_record(address, layout):
-    """fp64 (w13 [2F, H] as [up; gate], w2 [H, F]) of the record at a host address, from the stored bytes: the
-    unswizzle of layer_store.inverse_record, independent of the kernels' scale-offset arithmetic."""
-    import ctypes
-    import numpy as np
-    global _E2M1
-    if _E2M1 is None:
-        _E2M1 = np.array([0, .5, 1, 1.5, 2, 3, 4, 6, -0., -.5, -1, -1.5, -2, -3, -4, -6])
-
-    def raw(name):
-        f = layout[name]
-        return np.frombuffer(ctypes.string_at(address + f['offset'], f['nbytes']), dtype=np.uint8)
-
-    def e4m3(x):
-        x = x.astype(np.int64)
-        e, m = (x >> 3) & 0xF, x & 7
-        return np.where((x & 0x7F) == 0x7F, 0.0, np.where(e == 0, m * 2.0 ** -9, (1 + m / 8) * 2.0 ** (e - 7)))
-
-    def matrix(packed, scales, rows, cols):
-        q = raw(packed).reshape(rows, cols // 2)
-        w = np.empty((rows, cols))
-        w[:, 0::2], w[:, 1::2] = _E2M1[q & 15], _E2M1[q >> 4]
-        pr, pc = layout[scales]['shape']
-        s = raw(scales).reshape(pr // 128, pc // 4, 32, 4, 4).transpose(0, 3, 2, 1, 4).reshape(pr, pc)[:rows, :cols // 16]
-        return w * np.repeat(e4m3(s), 16, axis=1)
-
-    rows13, cols13 = layout['w13']['shape'][0], layout['w13']['shape'][1] * 2
-    rows2, cols2 = layout['w2']['shape'][0], layout['w2']['shape'][1] * 2
-    g13 = raw('global13').view(np.float32)[0]
-    g2 = raw('global2').view(np.float32)[0]
-    return matrix('w13', 's13', rows13, cols13) / g13, matrix('w2', 's2', rows2, cols2) / g2
-
-
 class NumericsProbe:
     """Measurement only (eager boots): for every absent allowed (token, expert) of the first
     `steps` paged decode steps, the expert's output three ways from the same MoE input row: the GPU path as served
-    without the CPU (FP4 activations, zero-copy), the CPU kernel (int8 activations), and fp64 from the record.
+    without the CPU (the backend's kernel, zero-copy), the CPU kernel (int8 activations), and fp64 from the record.
     Writes one JSON row per pair: relative L2 error and cosine of the GPU and CPU outputs against fp64."""
 
     def __init__(self, spec):
@@ -256,7 +224,8 @@ class NumericsProbe:
         pairs = absent.nonzero().tolist()
         if not pairs:
             return
-        offsets = {n: engine.host_layout[n]['offset'] for n in ('w13', 's13', 'w2', 's2', 'global13', 'global2')}
+        fields = engine.backend.CPU_OFFSET_FIELDS
+        offsets = {n: engine.host_layout[n]['offset'] for n in fields}
         host_w13 = engine.host_table[layer, 0].cpu().numpy()
         for t, k in pairs:
             e = int(ids[t, k])
@@ -268,12 +237,11 @@ class NumericsProbe:
             gw = torch.zeros((1, 8), dtype=weights.dtype, device=hidden.device); gw[0, 0] = 1
             gpu = engine.run(layer, x, gid, gw, host=engine.host_table)[0].double().cpu().numpy()
             cpu = module().expert(base, x[0].float().cpu().contiguous(),
-                                  [offsets[n] for n in ('w13', 's13', 'w2', 's2', 'global13', 'global2')], 1)
+                                  [offsets[n] for n in fields], 1)
             cpu = cpu.double().numpy()
-            w13, w2 = dequant_record(base, engine.host_layout)
+            gate_w, up_w, w2 = engine.backend.dequant_host_record(base, engine.host_layout)
             xf = x[0].double().cpu().numpy()
-            middle = w13.shape[0] // 2
-            up, gate = w13[:middle] @ xf, w13[middle:] @ xf
+            up, gate = up_w @ xf, gate_w @ xf
             ref = w2 @ (gate / (1 + np.exp(-gate)) * up)
             norm = float(np.linalg.norm(ref)) or 1e-30
             row = {'step': self.seen, 'layer': layer, 'token': t, 'expert': e, 'ref_norm': norm,
