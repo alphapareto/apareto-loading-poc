@@ -1,0 +1,31 @@
+{
+ "_comment": "LiveCodeBench v6: the 24 problems whose outcome varied most between development runs at budget 5,018 (\"flip24\"). 13 of them are in trained_problems.json, 11 are held out. Used by runners/lcb/budget_study.sh; docs/RESULTS.md reports the result.",
+ "name": "flip24",
+ "benchmark": "lcb:codegeneration_v6",
+ "question_ids": [
+  "3674",
+  "3697",
+  "3701",
+  "3717",
+  "3733",
+  "3770",
+  "3771",
+  "3777",
+  "3779",
+  "3789",
+  "3794",
+  "3801",
+  "abc389_e",
+  "abc389_f",
+  "abc390_e",
+  "abc390_g",
+  "abc391_d",
+  "abc397_f",
+  "abc400_d",
+  "arc190_d",
+  "arc192_e",
+  "arc194_e",
+  "arc195_e",
+  "arc196_b"
+ ]
+}

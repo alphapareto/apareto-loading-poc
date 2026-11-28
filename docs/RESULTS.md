@@ -161,6 +161,66 @@ have not been broken down this way, and the masked configuration without nudging
 - The 64,000-token cap is hit equally often on both sides: on 21, 21 and 25 answers in the release, and 19, 25
   and 23 in development.
 
+## Other budgets (24 problems)
+
+The benchmark above is measured at one budget. To see how the score moves with the budget, 24 of the 175
+problems were run at six budgets from 29% to 63%, with seeds 42, 1234 and 4158: 18 runs, one boot each
+(**measured**). The 24 are the problems whose outcome varied most between development runs at 49%, 13 of them
+trained and 11 held out. They were chosen because a change in quality should show there first; they say nothing
+about the other 151 problems, and their solve rate (about half) is not the benchmark's.
+
+The 24 problems, by LiveCodeBench question id ([runners/lcb/flip24.json](../runners/lcb/flip24.json)):
+
+- **trained (13):** 3733, 3770, 3777, 3794, 3801, abc389_e, abc389_f, abc390_e, abc390_g, abc391_d, abc400_d,
+  arc194_e, arc196_b
+- **held out (11):** 3674, 3697, 3701, 3717, 3771, 3779, 3789, abc397_f, arc190_d, arc192_e, arc195_e
+
+To run it again ([RUNNING.md](RUNNING.md#a-subset-at-other-budgets)):
+
+```bash
+DEVICES="0 1" bash runners/lcb/budget_study.sh    # 18 runs of about 3 hours each
+~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py ~/.apareto/results/lcb/lcb_flip24_b*
+```
+
+![Problems solved against the budget and against the share of router picks computed](img/budget_study.png)
+
+| budget (experts kept) | router picks computed | solved, all 24 | solved, trained (13) | solved, held out (11) |
+|---|---|---|---|---|
+| 29% (2,970) | 70.3% | 10.0 ± 2.6 | 6.3 ± 0.6 | 3.7 ± 2.5 |
+| 34% (3,482) | 75.4% | 12.0 ± 2.0 | 7.7 ± 3.1 | 4.3 ± 2.3 |
+| 42% (4,301) | 81.5% | 11.3 ± 1.5 | 5.7 ± 2.1 | 5.7 ± 0.6 |
+| 49% (5,018) | 86.4% | 10.0 ± 1.7 | 6.3 ± 1.5 | 3.7 ± 2.1 |
+| 56% (5,734) | 89.9% | 12.7 ± 4.6 | 7.3 ± 1.5 | 5.3 ± 3.2 |
+| 63% (6,451) | 92.6% | 12.0 ± 2.0 | 7.3 ± 2.3 | 4.7 ± 1.2 |
+
+Mean ± standard deviation over the three seeds. "Router picks computed" is the share of the router's picks that
+were inside the keep-set or restored by the rescue rule; the rest were dropped.
+
+Every run, as problems solved of 24 (trained / held out):
+
+| budget | seed 42 | seed 1234 | seed 4158 |
+|---|---|---|---|
+| 29% (2,970) | 12 (6 / 6) | 7 (6 / 1) | 11 (7 / 4) |
+| 34% (3,482) | 14 (11 / 3) | 10 (7 / 3) | 12 (5 / 7) |
+| 42% (4,301) | 11 (5 / 6) | 10 (4 / 6) | 13 (8 / 5) |
+| 49% (5,018) | 11 (5 / 6) | 8 (6 / 2) | 11 (8 / 3) |
+| 56% (5,734) | 10 (7 / 3) | 10 (6 / 4) | 18 (9 / 9) |
+| 63% (6,451) | 14 (10 / 4) | 12 (6 / 6) | 10 (6 / 4) |
+
+- **No trend with the budget.** The correlation of problems solved with the budget over the 18 runs is 0.21, and
+  the mean at 49% equals the mean at 29%. Single runs range from 7 to 18 solved; the spread between seeds at
+  one budget is larger than the spread between the budget means.
+- **The picks computed do follow the budget,** from 70% to 93%, and differ by less than one point between seeds.
+  On these problems, dropping up to 30% of the router's picks did not change the score by more than the
+  run-to-run noise.
+- **What this does not show.** Three seeds on 24 problems cannot detect a small effect. Problems that are stable
+  at 49% could start to fail at a lower budget, and this subset would not see it. Only 49% has a result on all
+  175 problems.
+- **Settings.** Everything except `--budget` is the `code` profile, including its 5,256 expert slots on the GPU,
+  so these runs measure the score at each budget, not the memory or speed of a smaller card. 2,970 is not a
+  budget the bundles list; its per-layer quota comes from `interpolate_quota`
+  ([HOW-IT-WORKS.md §3](HOW-IT-WORKS.md#3-rankfield-r)).
+
 ## Speed and memory (`code` profile)
 
 This is a proof that the experts can be predicted, not an optimised server. Three things to keep in mind when

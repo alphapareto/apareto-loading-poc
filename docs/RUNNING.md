@@ -283,3 +283,26 @@ The prompts, sampling, scoring and problem set are lighteval's. `-- --ladder off
 
 One seed takes 14 to 16 hours on one GPU (measured, three seeds, two servers sharing one 8-core host). Many of
 the 175 problems think for tens of thousands of tokens at about 45 tok/s per request, three at a time.
+
+### A subset at other budgets
+
+`runners/lcb/flip24.json` lists 24 of the 175 problems: the ones whose outcome varied most between development
+runs at budget 5,018. [RESULTS.md](RESULTS.md#other-budgets-24-problems) reports them at six budgets.
+
+```bash
+bash runners/lcb/run_subset.sh 3482 42 0          # the 24 problems at budget 3,482, seed 42, GPU 0
+DEVICES="0 1" bash runners/lcb/budget_study.sh    # six budgets x three seeds over two GPUs: 18 runs
+~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py ~/.apareto/results/lcb/lcb_flip24_b*
+```
+
+`run_subset.sh` is `run.sh` with two changes: the server gets `--budget`, and lighteval runs
+`runners/lcb/subset_task.py`, which is lighteval's own `lcb:codegeneration_v6` task with a filter on the problem
+id. Prompts, sampling and scoring are unchanged, so a problem is asked exactly as in the full run. A fourth
+argument names another list (a JSON file with `name` and `question_ids`), and `SERVER_ARGS` passes further server
+options. `budget_study.sh` runs the budgets in `BUDGETS` and seeds in `SEEDS` (defaults: 2970 3482 4301 5018 5734
+6451 and 42 1234 4158) from one queue, one run per GPU at a time. `summarize_subset.py` prints one row per run and
+the mean and standard deviation per budget, split into trained and held-out problems; it needs the harness's
+Python because it reads lighteval's details.
+
+One run of the 24 problems takes about 3 hours on one GPU (measured, 18 runs): they are among the longest of the
+benchmark, and about half of the requests think until the hard nudge at 60,000 tokens.

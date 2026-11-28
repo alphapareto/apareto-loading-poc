@@ -44,8 +44,10 @@
   produce them.
 - **Part of the benchmark is training data.** 70 of LiveCodeBench v6's 175 problems were part of R\*'s training
   data; the other 105 were held out, on purpose. [RESULTS.md](RESULTS.md) reports the two groups separately.
-- **Other budgets are not measured.** The budget is a free parameter, and the per-layer quota is interpolated
-  between the budgets the bundles list; only the default (5,018) has published numbers.
+- **Other budgets are measured on 24 problems only.** The budget is a free parameter, and the per-layer quota
+  is interpolated between the budgets the bundles list. Only the default (5,018) has a result on all 175
+  problems; six budgets from 29% to 63% were run on a 24-problem subset
+  ([RESULTS.md](RESULTS.md#other-budgets-24-problems)).
 
 ## Not in this release
 
