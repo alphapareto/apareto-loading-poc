@@ -8,6 +8,7 @@ from .layout import FIELDS, TRANSFORM, checkpoint_fields, dequant_host_record, f
 
 NAME = "nvfp4"
 GPU = "SM120 (compute capability 12.0): the MoE kernel is FlashInfer's SM120 CUTLASS module"
+VLLM_MOE_BACKEND = "flashinfer_cutlass"
 HOST_FIELDS = ("w13", "s13", "w2", "s2")
 CPU_OFFSET_FIELDS = ("w13", "s13", "w2", "s2", "global13", "global2")
 

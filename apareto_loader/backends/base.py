@@ -21,6 +21,8 @@ Layer-store record (built once by setup/build_stores.sh; read verbatim by the GP
                          fp64 (gate [M, H], up [M, H], down [H, M]) of the record at a host address (references)
 
 Serving
+  VLLM_MOE_BACKEND       vLLM's --moe-backend for the checkpoint's native MoE layers, which hold a one-expert
+                         placeholder only (the bank computes every routed expert)
   HOST_FIELDS            record fields whose host addresses the paged-decode host table carries, "w13" first
   CPU_OFFSET_FIELDS      record fields whose offsets the CPU-expert server is given, in its order
   layer_constants(checkpoint, ranking)
@@ -43,7 +45,7 @@ Serving
                                        `base` into the host tier's array)
 """
 REQUIRED = ("NAME", "GPU", "supports", "TRANSFORM", "FIELDS", "field_shapes", "kernel_ready", "checkpoint_fields",
-            "dequant_host_record", "HOST_FIELDS", "CPU_OFFSET_FIELDS", "layer_constants", "Compute")
+            "dequant_host_record", "VLLM_MOE_BACKEND", "HOST_FIELDS", "CPU_OFFSET_FIELDS", "layer_constants", "Compute")
 
 
 def check(backend):

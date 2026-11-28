@@ -31,7 +31,7 @@ from server_util import MemorySampler, await_server, check_stock_manifest, requi
 from host_memory import HostMemoryGuard
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from apareto_loader import paths as home_paths
+from apareto_loader import backends, paths as home_paths
 from apareto_loader.config import ExpertConfig
 from apareto_loader.vllm027.run_paths import run_env
 
@@ -174,13 +174,16 @@ def main():
                           ladder=None if args.ladder is None else str(Path(args.ladder).resolve()),
                           midrun_bundle=None if args.midrun_bundle is None else str(args.midrun_bundle.resolve()))
     scheduler = args.scheduler_cls or (ASYNC_SCHEDULER if args.async_scheduling else SCHEDULER)
+    # The expert backend of the stores' checkpoint (its tensor schema, in the store header) names the MoE backend
+    # vLLM builds for its placeholder expert layer; the bank computes every routed expert itself.
+    backend = backends.for_schema(json.loads(Path(args.expert_store).read_text())['tensor_schema'])
     command = [*taskset, str(home_paths.venv() / 'bin/vllm'), 'serve', str(Path(args.model).resolve()),
         '--served-model-name', args.served_model_name, '--host', args.host, '--port', str(args.port),
         '--tensor-parallel-size', '1', '--dtype', 'bfloat16', '--language-model-only',
         '--kv-cache-memory-bytes', str(args.kv_cache_memory_bytes),
         '--max-model-len', str(args.max_model_len), '--max-num-seqs', str(args.max_num_seqs),
         '--max-num-batched-tokens', str(args.max_num_batched_tokens), '--no-enable-prefix-caching',
-        '--no-enable-flashinfer-autotune', '--moe-backend', 'flashinfer_cutlass',
+        '--no-enable-flashinfer-autotune', '--moe-backend', backend.VLLM_MOE_BACKEND,
         *(['--enforce-eager'] if args.enforce_eager else
           ['--compilation-config', json.dumps(COMPILATION_CONFIG)]),
         '--reasoning-parser', args.reasoning_parser,
