@@ -8,11 +8,13 @@ Checks, for every backend in apareto_loader.backends:
   3 naming a schema's or a layer store's backend, and reading its record layout, imports no other backend's code,
     no kernel dependency and no torch (each backend alone, in a fresh interpreter with the other's modules blocked)
   4 the interface check accepts the backend and refuses backends that break a serving assumption
-  5 the record layout the layer store builds passes the layout check; a reordered, resized or overlapping one fails
+  5 the record layout the layer store builds passes the layout check, also after a store header's serialization
+    (sorted keys) and in any key order; a resized, retyped, overlapping, swapped or incomplete one fails
   6 the Python and C++ sides agree on the number of CPU record offsets; every record dtype resolves in torch
 Exit code 0 only if all pass.
 """
 import copy
+import json
 import os
 import re
 import subprocess
@@ -152,7 +154,6 @@ loaded = [m for m in sys.modules if m in blocked or any(m.startswith(b + '.') fo
 assert not loaded, loaded
 print('ok')
 '''
-import json
 KERNEL_DEPENDENCIES = ['torch', 'triton', 'flashinfer', 'vllm']
 for label, name, fmt, tensors in CASES:
     others = [other for other in backends.NAMES if other != name]
@@ -210,17 +211,22 @@ for label, name, fmt, tensors in CASES:
     layout, size = record_layout(schema_of(tensors))
     ok = base.check_layout(backend, layout) is layout
     names = list(layout)
-    reordered = {key: layout[key] for key in (names[1], names[0], *names[2:])}
+    # A store header is JSON with sorted keys: the layout read back has its fields in alphabetical order.
+    stored = json.loads(json.dumps(layout, sort_keys=True, separators=(',', ':')))
+    ok = ok and list(stored) != names and stored == layout and base.check_layout(backend, stored) is stored
+    ok = ok and base.check_layout(backend, {key: layout[key] for key in reversed(names)}) is not None
+    swapped = copy.deepcopy(layout)       # two fields trade places in the record: not the backend's order
+    swapped[names[0]]['offset'], swapped[names[-1]]['offset'] = layout[names[-1]]['offset'], layout[names[0]]['offset']
     resized = copy.deepcopy(layout)
     resized[names[0]]['nbytes'] += 1
     retyped = copy.deepcopy(layout)
     retyped[names[0]]['dtype'] = 'int64'
     overlapping = copy.deepcopy(layout)
     overlapping[names[1]]['offset'] = layout[names[0]]['offset']
-    bad = [what for what, changed in (('reordered', reordered), ('resized', resized), ('retyped', retyped),
+    bad = [what for what, changed in (('swapped', swapped), ('resized', resized), ('retyped', retyped),
                                       ('overlapping', overlapping), ('a field short', {k: layout[k] for k in names[:-1]}))
            if not refused(lambda: base.check_layout(backend, changed))]
-    check(f'{label}: layout of {size:,} bytes passes, 5 damaged ones refused', ok and not bad, bad)
+    check(f'{label}: layout of {size:,} bytes passes, also as stored and in any key order; 5 damaged ones refused', ok and not bad, bad)
 
 print('6 shared constants')
 header = open(os.path.join(HERE, 'apareto_loader', 'vllm027', 'cpu_experts_src', 'cpu_experts.h')).read()

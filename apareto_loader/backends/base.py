@@ -174,11 +174,12 @@ def compute_class(backend):
 
 
 def check_layout(backend, layout):
-    """A layer store's record layout against the backend's FIELDS: the same fields in the same order, each
-    field's bytes equal to its shape times its element size, and no field overlapping the next."""
+    """A layer store's record layout against the backend's FIELDS: the same set of fields, each field's bytes equal
+    to its shape times its element size, and the fields laid out in FIELDS order by offset without overlap. The
+    order of the dictionary's keys means nothing (a store header is written with sorted keys)."""
     names = [name for name, _, _ in backend.FIELDS]
-    if list(layout) != names:
-        raise ValueError(f"Record layout fields {list(layout)} are not the {backend.NAME} backend's {names}")
+    if set(layout) != set(names):
+        raise ValueError(f"Record layout fields {sorted(layout)} are not the {backend.NAME} backend's {sorted(names)}")
     end = 0
     for name, dtype, size in backend.FIELDS:
         field = layout[name]
@@ -189,6 +190,7 @@ def check_layout(backend, layout):
             raise ValueError(f"Record field {name}: {field['dtype']} x {field['shape']} in {field['nbytes']} bytes "
                              f"does not fit the {backend.NAME} backend's {dtype} ({size} bytes each)")
         if field["offset"] < end:
-            raise ValueError(f"Record field {name} at offset {field['offset']} overlaps the field before it")
+            raise ValueError(f"Record field {name} at offset {field['offset']} is not after the field before it "
+                             f"(which ends at {end}); fields follow the backend's FIELDS order")
         end = field["offset"] + field["nbytes"]
     return layout
