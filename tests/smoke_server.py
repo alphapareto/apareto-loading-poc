@@ -1,4 +1,4 @@
-"""Smoke: boot the code profile with given overrides, serve one thinking request, check the records, stop.
+"""Smoke: boot a profile (default: code) with given overrides, serve one thinking request, check the records, stop.
 
     python3 tests/smoke_server.py --device 1 --port 8101 -- --budget 4800 --max-num-seqs 1
 
@@ -44,6 +44,7 @@ def main():
         i = argv.index('--')
         argv, extra = argv[:i], argv[i + 1:]
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--profile', default='code', help='config/profiles.json entry to boot (default: code)')
     parser.add_argument('--device', type=int, default=0)
     parser.add_argument('--port', type=int, default=8100)
     parser.add_argument('--max-tokens', type=int, default=2500)
@@ -51,7 +52,7 @@ def main():
     tag = 'smoke_' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     prefix = paths.results() / f'{tag}_server'
     log = open(paths.results() / f'{tag}_stdout.log', 'x')
-    server = subprocess.Popen([sys.executable, str(ROOT / 'scripts/serve.py'), '--profile', 'code', '--device',
+    server = subprocess.Popen([sys.executable, str(ROOT / 'scripts/serve.py'), '--profile', args.profile, '--device',
                                str(args.device), '--port', str(args.port), '--tag', f'{tag}_server', '--', *extra],
                               stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     fails = []

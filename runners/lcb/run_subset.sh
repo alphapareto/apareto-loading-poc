@@ -4,11 +4,13 @@
 #   bash runners/lcb/run_subset.sh <budget> <seed> [device] [problems.json]
 #   e.g.  bash runners/lcb/run_subset.sh 3482 42 0            # the 24 problems of runners/lcb/flip24.json at 34%
 #
-# Boots scripts/serve.py --profile code -- --budget <budget>, runs lighteval on the listed problems only
+# Boots scripts/serve.py --profile ${PROFILE:-code} -- --budget <budget>, runs lighteval on the listed problems only
 # (runners/lcb/subset_task.py: lighteval's own task with a filter on the problem id), then stops the server.
 # Everything lands in $APARETO_HOME/results/lcb/<tag>/ and the server's $APARETO_HOME/results/<tag>_server_* files;
-# the tag is lcb_<list name>_b<budget>_s<seed>_<UTC time>. runners/lcb/summarize_subset.py reads them.
+# the tag is lcb_<list name>_b<budget>_s<seed>_<UTC time>, with _<profile> after the list name when PROFILE is
+# set. runners/lcb/summarize_subset.py reads them.
 #
+#   PROFILE=code-8gb-int4              the serving profile (config/profiles.json; default code)
 #   SERVER_ARGS='--gpu-experts 3600'   further options for scripts/serve.py after `--`
 #   CPUS=0-3                           the cores this run's server may use (budget_study.sh splits the machine per GPU)
 set -uo pipefail
@@ -23,13 +25,14 @@ LIGHTEVAL="$APARETO_HOME/venv-lcb/bin/lighteval"; PY="$APARETO_HOME/venv/bin/pyt
 [ -x "$LIGHTEVAL" ] || { echo "run runners/lcb/install.sh first"; exit 1; }
 NAME="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$LCB_PROBLEMS")" || exit 1
 
-TAG="lcb_${NAME}_b${BUDGET}_s${SEED}_$(date -u +%Y%m%dT%H%M%SZ)"
+# A run with PROFILE set carries it in its tag (lcb_<list>_<profile>_b<budget>_s<seed>_<time>).
+TAG="lcb_${NAME}${PROFILE:+_$PROFILE}_b${BUDGET}_s${SEED}_$(date -u +%Y%m%dT%H%M%SZ)"
 OUT="$APARETO_HOME/results/lcb/$TAG"; mkdir -p "$(dirname "$OUT")"; mkdir "$OUT" || exit 1
 STAG="${TAG}_server"; READY="$APARETO_HOME/results/${STAG}_ready.json"
-echo "RUN_START $TAG device=$DEVICE port=$PORT $(date -Is)"
+echo "RUN_START $TAG profile=${PROFILE:-code} device=$DEVICE port=$PORT $(date -Is)"
 
 # shellcheck disable=SC2086
-${CPUS:+taskset -c "$CPUS"} "$PY" scripts/serve.py --profile code --device "$DEVICE" --port "$PORT" \
+${CPUS:+taskset -c "$CPUS"} "$PY" scripts/serve.py --profile "${PROFILE:-code}" --device "$DEVICE" --port "$PORT" \
     --tag "$STAG" -- --budget "$BUDGET" ${SERVER_ARGS:-} > "$OUT/server_stdout.log" 2>&1 &
 SRV=$!
 stop_server() {
