@@ -95,7 +95,8 @@ moe_slots.load()
 print(f'  moe_slots built ({time.time() - t:.0f} s)')
 t = time.time()
 from apareto_loader.vllm027 import cpu_experts
-cpu_experts.module()
+from apareto_loader import backends
+cpu_experts.module(backends.by_name('nvfp4'))
 print(f'  cpu_experts built ({time.time() - t:.0f} s)')
 EOF
 else

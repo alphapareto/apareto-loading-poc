@@ -529,7 +529,7 @@ class BankEngine(torch.nn.Module):
         self.cpu_experts = CpuExperts(self.layers, offsets, spec['cores'], spec['timeout_us'],
                                       torch.cuda.current_device() if index is None else index, spec['per_pair_us'],
                                       absent_cpu=spec['absent'] == 'cpu', rescue_x=0.0 if rescue is None else rescue['x'],
-                                      rescue_cap=0 if rescue is None else rescue['cap'])
+                                      rescue_cap=0 if rescue is None else rescue['cap'], backend=self.backend)
         self.rescue = rescue
         # The rescue score is weight x gain[layer, expert]; the worker writes each request's gain per phase
         # (BankWorker._set_rescue_gain). All ones until then.

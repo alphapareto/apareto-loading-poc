@@ -12,15 +12,17 @@ Per MoE layer of a decode step, inside the decode CUDA graph:
 The server is a C++ thread with a worker pool pinned to the given cores; it reads the records in place in the host
 tier (their host_table addresses are host addresses: the tier is registered, UVA).
 
-Built with torch's cpp_extension on first use (sm_120 machine code, AVX2); the build runs in the worker process,
-so build it once beforehand in a capped scope (tests/nvfp4/test_cpu_experts.py does).
-
-The sources hold both the format-independent part (server, worker pool, ring, rescue rule) and the NVFP4
-arithmetic (the AVX2 expert kernel and the GPU timeout fallback); the arithmetic moves into the backends
-(apareto_loader/backends) when a second format's CPU kernel joins it.
+Built with torch's cpp_extension on first use, once per expert backend and GPU architecture: the sources here are the
+format-independent part (server, worker pool, ring, rescue rule, the fallback's structure); the expert arithmetic is
+the backend's (apareto_loader/backends/<name>/cpu_kernels: expert_cpu.h for the AVX2 kernel, expert_gpu.cuh for the
+GPU fallback), on the include path of the build. Machine code for the GPU the build runs on (or TORCH_CUDA_ARCH_LIST
+when no GPU is visible). The build runs in the worker process, so build it once beforehand in a capped scope.
 """
 import os
 from pathlib import Path
+import re
+import subprocess
+import sys
 
 import numpy as np
 import torch
@@ -28,24 +30,73 @@ import torch
 SRC = Path(__file__).resolve().parent / 'cpu_experts_src'
 COUNTERS = ('layers', 'pairs', 'timeouts', 'fallback_pairs', 'wait_ns', 'no_host_record',
             'rescued', 'rescued_uweight', 'rescue_no_record', 'rescued_gpu', 'served_requests', 'served_pairs', 'served_experts', 'stale', 'compute_ns')
-_module = None
+_modules = {}
 
 
-def module():
-    global _module
-    if _module is None:
+def _nvcc_major(home):
+    try:
+        out = subprocess.run([str(Path(home) / 'bin' / 'nvcc'), '--version'], capture_output=True, text=True).stdout
+    except OSError:
+        return None
+    found = re.search(r'release (\d+)\.', out)
+    return found.group(1) if found else None
+
+
+def cuda_home():
+    """A CUDA toolkit whose nvcc has torch's CUDA major version: CUDA_HOME or /usr/local/cuda when it fits, else the
+    venv's own NVIDIA wheels (requirements.lock pins nvidia-cuda-nvcc), exposed in the layout torch's build helper
+    expects (bin/, include/, lib64/) through symlinks in $APARETO_HOME/cuda<major>."""
+    import torch
+    want = torch.version.cuda.split('.')[0]
+    for home in (os.environ.get('CUDA_HOME'), '/usr/local/cuda'):
+        if home and _nvcc_major(home) == want:
+            return home
+    wheel = Path(torch.__file__).resolve().parent.parent / 'nvidia' / f'cu{want}'
+    if _nvcc_major(wheel) != want:
+        raise RuntimeError(f'No CUDA {want} nvcc: CUDA_HOME, /usr/local/cuda and {wheel} have none')
+    from apareto_loader import paths
+    home = paths.home() / f'cuda{want}'
+    home.mkdir(parents=True, exist_ok=True)
+    for name, target in (('bin', 'bin'), ('include', 'include'), ('lib64', 'lib'), ('nvvm', 'nvvm')):
+        link = home / name
+        if not link.exists():
+            link.symlink_to(wheel / target)
+    return str(home)
+
+
+def _arch():
+    import torch
+    if torch.cuda.is_available():
+        major, minor = torch.cuda.get_device_capability()
+    else:
+        arch = os.environ.get('TORCH_CUDA_ARCH_LIST', '').split(';')[0].split()[0]
+        if not arch:
+            raise RuntimeError('No GPU visible: set TORCH_CUDA_ARCH_LIST to the GPU to build for (e.g. 8.6 or 12.0)')
+        major, minor = (int(x) for x in arch.split('.')[:2])
+    return f'{major}{minor}'
+
+
+def module(backend):
+    """The CPU-expert extension for an expert backend (apareto_loader.backends), built on first use."""
+    arch = _arch()
+    key = (backend.NAME, arch)
+    if key not in _modules:
         import shutil
-        import sys
-        from torch.utils.cpp_extension import load
+        home = cuda_home()
+        os.environ['CUDA_HOME'] = home
+        import torch.utils.cpp_extension as cpp
+        cpp.CUDA_HOME = home        # read when the module was first imported
         os.environ.setdefault('MAX_JOBS', '2')
         if shutil.which('ninja') is None:   # the venv's ninja, when the venv is not on PATH (the server's case)
             os.environ['PATH'] = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
-        _module = load(name='apareto_cpu_experts',
-                       sources=[str(SRC / 'cpu_experts.cpp'), str(SRC / 'cpu_experts_kernels.cu')],
-                       extra_cflags=['-O3', '-mavx2', '-mfma', '-mf16c'],
-                       extra_cuda_cflags=['-O3', '-gencode=arch=compute_120,code=sm_120'],
-                       verbose=False)
-    return _module
+        kernels = Path(backend.__file__).resolve().parent / 'cpu_kernels'
+        _modules[key] = cpp.load(name=f'apareto_cpu_experts_{backend.NAME}_sm{arch}',
+                                 sources=[str(SRC / 'cpu_experts.cpp'), str(SRC / 'cpu_experts_kernels.cu')],
+                                 extra_include_paths=[str(kernels)],
+                                 extra_cflags=['-O3', '-mavx2', '-mfma', '-mf16c'],
+                                 extra_cuda_cflags=['-O3', f'-gencode=arch=compute_{arch},code=sm_{arch}'],
+                                 verbose=False)
+    return _modules[key]
 
 
 def parse_cores(text):
@@ -62,12 +113,16 @@ def parse_cores(text):
 
 
 class CpuExperts:
-    """One per worker process. offsets: the record field offsets (layer store layout) in w13, s13, w2, s2, global13,
-    global2 order."""
+    """One per worker process. backend: the expert backend; offsets: the record field offsets (layer store layout) in
+    the backend's CPU_OFFSET_FIELDS order."""
 
     def __init__(self, layers, offsets, cores, timeout_us=1000.0, device=0, per_pair_us=150.0, absent_cpu=True,
-                 rescue_x=0.0, rescue_cap=0):
-        self.m = module()
+                 rescue_x=0.0, rescue_cap=0, backend=None):
+        if backend is None:
+            raise ValueError('CpuExperts needs the expert backend (apareto_loader.backends)')
+        if len(offsets) != len(backend.CPU_OFFSET_FIELDS):
+            raise ValueError(f'{backend.NAME}: {len(backend.CPU_OFFSET_FIELDS)} record offsets, got {len(offsets)}')
+        self.m = module(backend)
         self.layers = layers
         self.cores = parse_cores(cores)
         # rescue_cap: one cap for every layer, or one per layer; 0 = no rescue there.
@@ -236,7 +291,7 @@ class NumericsProbe:
             gid = torch.full((1, 8), -1, dtype=torch.int32, device=hidden.device); gid[0, 0] = e
             gw = torch.zeros((1, 8), dtype=weights.dtype, device=hidden.device); gw[0, 0] = 1
             gpu = engine.run(layer, x, gid, gw, host=engine.host_table)[0].double().cpu().numpy()
-            cpu = module().expert(base, x[0].float().cpu().contiguous(),
+            cpu = module(engine.backend).expert(base, x[0].float().cpu().contiguous(),
                                   [offsets[n] for n in fields], 1)
             cpu = cpu.double().numpy()
             gate_w, up_w, w2 = engine.backend.dequant_host_record(base, engine.host_layout)

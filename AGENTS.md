@@ -24,9 +24,11 @@ LiveCodeBench v6.
 ```
 apareto_loader/            core library: config, store and layer store, bank, selector adapter, taps, think mode
 apareto_loader/backends/   what depends on the experts' weight format and GPU, behind one interface (base.py)
-  nvfp4/                   NVFP4 experts on SM120: record transform, FlashInfer MoE slot kernel (moe_slots.py)
+  nvfp4/                   NVFP4 experts on SM120: record transform, FlashInfer MoE slot kernel (moe_slots.py),
+                           CPU-expert arithmetic (cpu_kernels/)
 apareto_loader/vllm027/    the vLLM 0.27 plugin: loader, model, worker, scheduler, middleware, nudging (ladder)
-  cpu_experts_src/         C++/CUDA sources for the CPU-served experts of the rescue (JIT-built on first use)
+  cpu_experts_src/         C++/CUDA sources for the CPU-served experts of the rescue: server, ring, fallback structure;
+                           the arithmetic is the backend's (JIT-built on first use, per backend and GPU)
 config/                    profiles.json: server options and R* bundles of the code profile and its 16/12/8 GB variants; ladder.json: the nudging
                            ladder; vllm-0.27.1-stock.sha256: the reference stock-vLLM manifest
 scripts/                   entry points: server launcher, store builders, environment setup, run statistics

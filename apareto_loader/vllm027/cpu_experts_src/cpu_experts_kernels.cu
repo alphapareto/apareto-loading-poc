@@ -12,20 +12,11 @@
 #include <cuda_runtime.h>
 #include <cstdint>
 #include "cpu_experts.h"
+#include "expert_gpu.cuh"     // the expert backend's fallback arithmetic (apareto_loader/backends/<name>/cpu_kernels)
 
 namespace cpux {
 
 __device__ __forceinline__ uint64_t gtimer() { uint64_t t; asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(t)); return t; }
-
-__constant__ float c_e2m1[16] = {0.f, .5f, 1.f, 1.5f, 2.f, 3.f, 4.f, 6.f, -0.f, -.5f, -1.f, -1.5f, -2.f, -3.f, -4.f, -6.f};
-
-__device__ __forceinline__ float e4m3(uint8_t x) {
-    __nv_fp8_e4m3 v; v.__x = x; return (x & 0x7F) == 0x7F ? 0.f : float(v);
-}
-// FlashInfer CUTLASS block-scale swizzle (128x4 tiles), as in the layer store.
-__device__ __forceinline__ size_t sw_off(int r, int c, int C) {
-    return ((size_t) ((r / 128) * (C / 4) + c / 4) * 32 + r % 32) * 16 + ((r % 128) / 32) * 4 + c % 4;
-}
 
 __global__ void k_ring(int layer, int tokens, const int32_t* logical, const float* weights, const bool* keep,
                        const int32_t* row_slot, int keep_stride, int routed_cols, const int32_t* table, const int64_t* host_w13, const __nv_bfloat16* hidden, int32_t* routed,
@@ -156,20 +147,11 @@ __global__ void k_fallback_up(int layer, const int32_t* decision, const Req* req
     for (int item = blockIdx.x * (blockDim.x / 32) + (threadIdx.x >> 5); item < pairs * MIDDLE; item += warps) {
         const int p = item / MIDDLE, row = item % MIDDLE, t = r->tok[p];
         const uint8_t* R = (const uint8_t*) r->record[p];
-        const float g13 = *(const float*) (R + off.g13);
         float acc[2];
-        for (int which = 0; which < 2; ++which) {               // w13 = [up; gate]
-            const int wr = which == 0 ? MIDDLE + row : row;
-            const uint8_t* q = R + off.w13 + (size_t) wr * (HIDDEN / 2);
-            const uint8_t* s = R + off.s13;
-            float a = 0.f;
-            for (int c = lane; c < HIDDEN / 2; c += 32) {        // byte c holds elements 2c (low) and 2c+1 (high)
-                const uint8_t v = q[c];
-                const float sc = e4m3(s[sw_off(wr, (2 * c) / 16, HIDDEN / 16)]);
-                a += sc * (c_e2m1[v & 15] * r->hidden[t][2 * c] + c_e2m1[v >> 4] * r->hidden[t][2 * c + 1]);
-            }
+        for (int which = 0; which < 2; ++which) {               // 0: gate, 1: up
+            float a = cpux_arith::fb_gate_up(R, off, which, row, r->hidden[t], lane);
             for (int o = 16; o; o >>= 1) a += __shfl_xor_sync(0xffffffff, a, o);
-            acc[which] = a / g13;
+            acc[which] = cpux_arith::fb_gate_up_finish(R, off, a);
         }
         if (lane == 0) { const float g = acc[0], u = acc[1]; ff[p * MIDDLE + row] = g / (1.f + expf(-g)) * u; }
     }
@@ -199,17 +181,9 @@ __global__ void k_finish(int layer, int tokens, const int32_t* decision, const R
         for (int t = 0; t < TMAX; ++t) acc[t] = 0.f;
         for (int p = 0; p < pairs; ++p) {
             const uint8_t* R = (const uint8_t*) r->record[p];
-            const uint8_t* q = R + off.w2 + (size_t) row * (MIDDLE / 2);
-            const uint8_t* s = R + off.s2;
-            const float* f = ff + p * MIDDLE;
-            float a = 0.f;
-            for (int c = lane; c < MIDDLE / 2; c += 32) {
-                const uint8_t v = q[c];
-                const float sc = e4m3(s[sw_off(row, (2 * c) / 16, MIDDLE / 16)]);
-                a += sc * (c_e2m1[v & 15] * f[2 * c] + c_e2m1[v >> 4] * f[2 * c + 1]);
-            }
+            float a = cpux_arith::fb_down(R, off, row, ff + p * MIDDLE, lane);
             for (int o = 16; o; o >>= 1) a += __shfl_xor_sync(0xffffffff, a, o);
-            acc[r->tok[p]] += r->scale[p] * a / *(const float*) (R + off.g2);
+            acc[r->tok[p]] += cpux_arith::fb_down_finish(R, off, r->scale[p] * a);
         }
         if (lane < tokens) {
             const int i = lane * HIDDEN + row;

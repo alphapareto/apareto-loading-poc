@@ -5,7 +5,7 @@ comes from other projects and keeps its own license.
 
 ## Strata and ggml (MIT License)
 
-The AVX2 expert kernel in `apareto_loader/vllm027/cpu_experts_src/cpu_experts.cpp` (`quant_q8`, `values32`,
+The AVX2 expert kernel in `apareto_loader/backends/nvfp4/cpu_kernels/expert_cpu.h` (`quant_q8`, `values32`,
 `hsum8`, `row_dot`) is derived from Strata (<https://github.com/Niko1221/Strata>,
 `src/kernels/cpu/nvfp4_avx2.cpp`) and from ggml's NVFP4 × Q8_0 dot product (<https://github.com/ggml-org/ggml>).
 
