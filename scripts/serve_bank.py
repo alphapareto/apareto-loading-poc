@@ -112,6 +112,12 @@ def main():
                              'against the measured prefill working set, and that is KV capacity')
     parser.add_argument('--host-tier-gib', type=float, default=14.0)
     parser.add_argument('--kv-cache-memory-bytes', type=int, required=True)
+    parser.add_argument('--kv-cache-dtype', default=None,
+                        help="vLLM's --kv-cache-dtype for the attention layers' KV cache (e.g. fp8); the gated-DeltaNet "
+                             "state keeps the model's dtype. Default: the model's dtype")
+    parser.add_argument('--kv-cache-dtype-skip-layers', default=None,
+                        help="vLLM's --kv-cache-dtype-skip-layers: comma-separated layer indices whose KV cache keeps the "
+                             "model's dtype under --kv-cache-dtype")
     parser.add_argument('--gpu-experts', type=int, default=None,
                         help='paged decode: this many of the budget in VRAM')
     parser.add_argument('--cpu-experts', default=None,
@@ -185,6 +191,9 @@ def main():
         '--served-model-name', args.served_model_name, '--host', args.host, '--port', str(args.port),
         '--tensor-parallel-size', '1', '--dtype', 'bfloat16', '--language-model-only',
         '--kv-cache-memory-bytes', str(args.kv_cache_memory_bytes),
+        *(['--kv-cache-dtype', args.kv_cache_dtype] if args.kv_cache_dtype else []),
+        *(['--kv-cache-dtype-skip-layers', *args.kv_cache_dtype_skip_layers.split(',')]
+          if args.kv_cache_dtype_skip_layers else []),
         '--max-model-len', str(args.max_model_len), '--max-num-seqs', str(args.max_num_seqs),
         '--max-num-batched-tokens', str(args.max_num_batched_tokens), '--no-enable-prefix-caching',
         '--no-enable-flashinfer-autotune', '--moe-backend', backend.VLLM_MOE_BACKEND,
@@ -200,6 +209,8 @@ def main():
               'claim_type': 'measured', 'started_at_utc': datetime.now(timezone.utc).isoformat(),
               'command': command, 'expert': vars(expert),
               'max_model_len': args.max_model_len, 'max_num_batched_tokens': args.max_num_batched_tokens,
+              'kv_cache_dtype': args.kv_cache_dtype or 'auto',
+              'kv_cache_dtype_skip_layers': args.kv_cache_dtype_skip_layers or '',
               'kv_cache_memory_bytes': args.kv_cache_memory_bytes, 'async_scheduling': args.async_scheduling,
               'audit': args.audit, 'worker_cls': args.worker_cls, 'scheduler_cls': scheduler,
               'versions': {n: version(n) for n in ('vllm', 'torch', 'flashinfer-python')},
