@@ -173,7 +173,21 @@ The 24 problems of `runners/lcb/flip24.json` ([RESULTS.md](RESULTS.md#other-budg
 
 ```bash
 PROFILE=code-8gb-q4int bash runners/lcb/run_subset.sh 3482 42 <device>
-~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py ~/.apareto/results/lcb/lcb_flip24_code-8gb-q4int_b*
+```
+
+The three runs, under `~/.apareto/results/lcb/` on the measuring machine. Seeds 42 and 1234 were started while the
+profile was still called `code-8gb-int4` and keep that name in their tags; the rename changed names only, not one
+line of arithmetic (backend, kernels, profile values are the same). Summarize them by naming the directories:
+
+| seed | run directory |
+|---|---|
+| 42 | `lcb_flip24_code-8gb-int4_b3482_s42_20261129T005717Z` |
+| 1234 | `lcb_flip24_code-8gb-int4_b3482_s1234_20261129T092006Z` |
+| 4158 | `lcb_flip24_code-8gb-q4int_b3482_s4158_<time>` |
+
+```bash
+~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py \
+    ~/.apareto/results/lcb/lcb_flip24_code-8gb-int4_b3482_s{42,1234}_* ~/.apareto/results/lcb/lcb_flip24_code-8gb-q4int_b3482_s4158_*
 ```
 
 | seed | solved / 24 | trained (13) | held out (11) | router picks computed | rescued |
@@ -188,6 +202,42 @@ computed. One seed is one run (**measured, 1 boot**); the comparison waits for a
 Per seed 42 (measured): 8 h 20 min for the 24 problems; 13 of them thought past 60,000 tokens; the longest request
 decoded 62,634 tokens in 1,580 s (lighteval's timeout is 2,400 s); thinking decode 47.6 tokens/s median per request,
 the answer phase 50.8 tokens/s; no server error.
+
+### Does the prediction carry over? Router picks inside the keep-set (A/B/C/D)
+
+Measured before the serving work, with a separate probe on this checkpoint (stock transformers modules, experts
+dequantized exactly as compressed-tensors does; not this repository's server): 10 LiveCodeBench v6 problems in the
+benchmark's prompt format, 5 trained (3832, 3793, abc395_a, abc388_c, abc393_d) and 5 held out (3811, 3795,
+abc392_a, abc396_c, arc194_c); R\* features from one read forward over prompt and spacer; then 1,000 generated
+tokens per problem with **every expert available** (no keep-set), recording each token's 8 router picks and weights
+in all 40 layers. Recomputed from those raw records with `scripts/rstar_emit.py` and the shipped think bundle
+(**measured**, one run per problem). Per budget, the share of all (token, layer, pick) picks, and of their routing
+weight, that lies inside:
+
+- **A** the keep-set R\* predicts from the problem's own features;
+- **B** the prompt-independent keep-set (the bundle's prior, cut to the budget);
+- **C** the keep-set predicted for another problem (the next in the list above);
+- **D** the upper bound: per layer, the quota's number of experts this request picked most often.
+
+| budget | A picks / weight | B | C | D |
+|---|---|---|---|---|
+| 29% (2,970) | 64.7 / 69.0 | 64.1 / 68.6 | 62.3 / 66.7 | 80.4 / 83.0 |
+| 34% (3,482) | 70.6 / 74.6 | 69.7 / 74.1 | 68.1 / 72.2 | 84.7 / 87.0 |
+| 42% (4,301) | 78.1 / 81.4 | 77.3 / 81.1 | 75.9 / 79.5 | 89.9 / 91.6 |
+| 49% (5,018) | 83.5 / 86.1 | 82.5 / 85.6 | 81.5 / 84.4 | 93.2 / 94.4 |
+| 56% (5,734) | 87.7 / 89.7 | 86.9 / 89.4 | 85.9 / 88.2 | 95.6 / 96.5 |
+| 63% (6,451) | 91.2 / 92.6 | 90.4 / 92.3 | 89.7 / 91.4 | 97.3 / 97.9 |
+
+Split, at 34%: trained A 71.4 / 75.5, B 70.0 / 74.4, C 68.2 / 72.6, D 85.1 / 87.5; held out A 69.7 / 73.7,
+B 69.4 / 73.7, C 67.9 / 71.9, D 84.3 / 86.5. The other budgets show the same pattern.
+
+What it shows: A is above B and C at every budget, but only by about 1 point over B (0.3 on the held-out problems)
+and 2 to 2.5 over C; D is 14 to 6 points higher. On this checkpoint the prediction adds little beyond the
+prompt-independent prior, and most of the coverage comes from the prior itself. The same measurement on the NVFP4
+checkpoint, which would say whether this is a property of the transfer or of the prediction, is not available here;
+no pass mark is applied. Two differences from the served runs: here nothing is refreshed during the 1,000 tokens and
+nothing is rescued, while the flip24 runs refresh every 1,056 thinking tokens and rescue about 3% of the picks (76.5%
+of picks computed at 34%, seed 42).
 
 ## 6. Differences from the reference, and what they mean
 
