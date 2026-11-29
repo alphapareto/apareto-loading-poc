@@ -252,6 +252,43 @@ Per seed 42 (measured): 8 h 20 min for the 24 problems; 13 of them thought past 
 decoded 62,634 tokens in 1,580 s (lighteval's timeout is 2,400 s); thinking decode 47.6 tokens/s median per request,
 the answer phase 50.8 tokens/s; no server error.
 
+### Decode speed on flip24 prompts: the CPU path's timeout, and parallel requests
+
+Measured afterwards on this machine (**measured, one boot per row**): the first four flip24 problems, each prompt
+exactly as lighteval sent it (taken from seed 42's details), Red Hat's sampling (temperature 1.0, top_p 0.95, top_k
+20, presence penalty 1.5, seed 42), 2,000 generated tokens per problem, not scored. Speed and counters come from the
+server's own records.
+
+| setting | 4 problems, wall time incl. prefill | decode per request | CPU experts per layer and token | CPU timeouts (share of layer calls) |
+|---|---|---|---|---|
+| 1,680 slots, embedding on the GPU, default timeout (the seeds' setting) | — | 32.0 to 38.9 tokens/s (35.9 overall) | 2.40 | 1.07% |
+| 2,300 slots, embedding in host RAM, default timeout | 162 s, 49.4 tokens/s | 51.6 to 60.0 tokens/s | 1.56 | 0.44% |
+| the same, 2 requests at a time (2,270 slots) | 189 s, 42.2 tokens/s | 21.7 to 25.6 tokens/s | 1.63 per row | 1.55% |
+| 2,300 slots, embedding in host RAM, `timeout_us=4000,per_pair_us=500` | 132 s, 60.8 tokens/s | 68.4 to 73.2 tokens/s (70.9 overall) | 1.55 | 0.02% |
+| the same, 2 requests at a time (2,270 slots) | 108 s, 74.4 tokens/s | about 45 tokens/s | 1.59 per row | 0.02% |
+
+**The timeout.** The CPU-expert setting's defaults (`timeout_us` 1,000 plus `per_pair_us` 150 per pair) let the GPU
+give up on the CPU in about 0.5% of layer calls in the flip24 runs (seed 42: 267,208 timeouts, 834,367 expert pairs
+recomputed; seed 1234: 257,465 and 800,076) and in about 1% of the first 2,000 tokens of a problem. Each one costs
+the full wait and then a read of the pairs' weights over PCIe 3.0 x4, slower than waiting for the CPU, whose layer
+call takes 93 µs for one expert and 1,077 µs for eight. With 4,000 µs plus 500 µs per pair the GPU waits for the
+CPU in practically every call, and decode on these prompts runs at 70.9 tokens/s: about twice the seeds' setting,
+from the embedding move and the timeout together. The profile keeps the defaults for now; the flip24 seeds ran
+with them.
+
+**Parallel requests.** With two requests decoding together, the keep-sets overlap strongly (§5, the A/B/C/D
+measurement: another problem's keep-set covers 68.1% of picks against 70.6% for the problem's own), but the
+experts picked per step do not: only about 4% of the CPU's (token, expert) pairs were shared between the two rows
+(1.042 pairs per distinct expert), so the CPU's work per step almost doubles, as expected for two tokens per step.
+With the default timeout the extra CPU time turned into timeouts and PCIe fallbacks, and a two-request step took
+about 2.4 times as long as a one-request step: less throughput than one at a time. With the longer timeout two
+requests give 74.4 tokens/s in total, 22% more than one at a time with the same timeout, at about 45 tokens/s per
+request. Two parallel requests need about 40 MiB more GPU memory (more CUDA graphs and per-request buffers; 2,270
+slots instead of 2,300) and the pause arena in host RAM (server peak 25.3 GB). On flip24, where about half the
+requests think to around 60,000 tokens, two long requests exceed the shared 1.4 GB KV cache together, one is paused,
+and the time it waits counts against lighteval's 2,400 s timeout per request; this was not measured on whole
+problems.
+
 ### Does the prediction carry over? Router picks inside the keep-set (A/B/C/D)
 
 Measured before the serving work, with a separate probe on this checkpoint (stock transformers modules, experts
@@ -309,7 +346,8 @@ problems is larger than any budget effect measured on SM120 (RESULTS.md).
   (§3).
 - Prefill streams every layer's experts from host RAM over PCIe; on a x4 Gen3 link a 1,024-token chunk takes a few
   seconds. Small next to minutes of decode on this benchmark.
-- A third of the keep-set (half with the table on the GPU) runs on the CPU here, so the CPU kernel and its core count
-  set the decode speed.
-- Not done yet: parallel requests (`max_num_seqs` above 1, as on SM120); an FP8 KV cache for the full-attention layers
-  (§3); the NVFP4 GPU gates on SM120 after the backend move.
+- A third of the keep-set (half with the table on the GPU) runs on the CPU here, so the CPU kernel, its core count and
+  the CPU path's timeout set the decode speed (§5).
+- Not done yet: the longer CPU timeout in the profile; parallel requests on whole flip24 problems (§5 measured them
+  on 2,000-token prefixes); an FP8 KV cache for the full-attention layers (§3); the NVFP4 GPU gates on SM120 after
+  the backend move.

@@ -255,7 +255,7 @@ The value is a comma-separated list:
 | `cores` | `auto:N`, or a list such as `4-7` or `6;7` | the cores the CPU expert threads run on, kept free of vLLM's own threads. `auto:N` takes the last N cores of the server's affinity and needs at least one more core for vLLM |
 | `absent` | `gpu` (profile `code`), `cpu` | what happens to an expert of the keep-set that is not in GPU memory: `gpu` reads it from host RAM and computes it on the GPU; `cpu` computes it on the CPU |
 | `admit` | `on` (default), `off` | `on` copies such experts into GPU memory during decode, replacing others; `off` leaves the contents of GPU memory unchanged during decode |
-| `timeout_us`, `per_pair_us` | 1,000 and 150 | the GPU waits `timeout_us` plus `per_pair_us` per (token, expert) pair for the CPU's result, then computes it itself |
+| `timeout_us`, `per_pair_us` | 1,000 and 150 | the GPU waits `timeout_us` plus `per_pair_us` per (token, expert) pair for the CPU's result, then computes it itself. When the CPU computes a large share of the keep-set, these defaults time out often and the fallback reads weights over PCIe: on an 8 GB sm_86 card with a 4-core CPU, `timeout_us=4000,per_pair_us=500` took timeouts from 0.44% to 0.02% of layer calls and decode from 56 to 71 tokens/s ([Q4INT-RUNNING.md](Q4INT-RUNNING.md#decode-speed-on-flip24-prompts-the-cpu-paths-timeout-and-parallel-requests)) |
 
 The `code` profile's setting, `cores=auto:2,absent=gpu`, uses the CPU for the rescue rule only. The other
 profiles use `cores=auto:6,absent=cpu,admit=off`, the fastest of the variants measured.
