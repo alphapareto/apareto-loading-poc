@@ -10,8 +10,11 @@
 - **One model geometry.** Qwen3.6-35B-A3B: 40 MoE layers × 256 experts. The R\* bundles index (layer, expert)
   seats, so another MoE model needs its own bundles. Other quantizations of this model with the same geometry
   can be served, but only the RedHatAI NVFP4 checkpoint is tested.
-- **One GPU family.** The patched MoE kernel and the CPU-expert server are built for SM120 (RTX 50-series) only.
-  TP=1 and PP=1: one GPU per server.
+- **Two expert backends, one of them benchmarked.** The NVFP4 backend runs on SM120 (RTX 50-series) only, and
+  every result in [RESULTS.md](RESULTS.md) is measured with it. The Q4INT backend runs on compute capability 8.0
+  and newer; it is implemented and gated on one 8 GB sm_86 card ([Q4INT-RUNNING.md](Q4INT-RUNNING.md)), and no
+  other card or checkpoint has been tried. A checkpoint whose expert tensors are not exactly one backend's names,
+  dtypes and shapes is refused. TP=1 and PP=1: one GPU per server.
 - **Text only.** The server runs with `--language-model-only`; the vision tower is not loaded.
 - **Linux x86-64**, with AVX2 for the CPU-served experts, and at least 3 cores per server (2 are reserved for the
   rescue).

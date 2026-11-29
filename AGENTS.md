@@ -23,7 +23,9 @@ LiveCodeBench v6.
 
 ```
 apareto_loader/            core library: config, store and layer store, bank, selector adapter, taps, think mode
-apareto_loader/backends/   what depends on the experts' weight format and GPU, behind one interface (base.py)
+apareto_loader/backends/   what depends on the experts' weight format and GPU, behind one interface (base.py).
+                           Each backend has a descriptor (format.py: tensor names, dtypes, shapes, transform name;
+                           standard library only) and loads its kernels only when the server binds it
   nvfp4/                   NVFP4 experts on SM120: record transform, FlashInfer MoE slot kernel (moe_slots.py),
                            CPU-expert arithmetic (cpu_kernels/)
   q4int/                    Q4INT experts on sm_80 and newer: record transform (int4_kr_v2), Triton kernels,
@@ -83,7 +85,9 @@ dependency and is never vendored or patched.
   refreshes and the `</think>` swap. Enforcement and residency checks stay on in production; the routing log is
   verification-only.
 - **The only checkpoint requirement is geometry: 40 layers × 256 experts.** Do not gate on checkpoint name,
-  quantization method or producer.
+  quantization method or producer. What is checked is the expert tensors themselves: a backend must recognise
+  them, and their names, dtypes and shapes must be exactly what its arithmetic reads (`backends/<name>/format.py`,
+  `tests/test_backends.py`). Anything else is refused, never converted or reinterpreted.
 - **Never write into an existing output path.** A new run gets a new tag; results are append-only.
 - **Flush per item.** Long generations write each row as it arrives; never buffer to the end.
 - **Separate correctness gates from benchmarks.** Gates are exact (dispatched experts ⊆ keep-set, peak memory,
@@ -95,7 +99,8 @@ dependency and is never vendored or patched.
 
 ## Hardware and environment
 
-- One SM120 GPU per server, default profile sized for 16 GB (developed on RTX 5070 Ti, measured on an i7-9700K / Z390 desktop, PCIe 3.0 x8); TP=1, PP=1, up to three requests decoding at
+- One GPU per server: SM120 for the NVFP4 backend (what the published results are measured on), compute
+  capability 8.0 or newer for the Q4INT backend (docs/Q4INT-RUNNING.md). Default profile sized for 16 GB (developed on RTX 5070 Ti, measured on an i7-9700K / Z390 desktop, PCIe 3.0 x8); TP=1, PP=1, up to three requests decoding at
   once per server.
 - Host RAM for the whole expert store (17 GiB pinned) and paused requests' KV (27 GiB free per server, docs/MEMORY.md); NVMe for
   the ~18 GB expert layer store built from the checkpoint by `scripts/build_layer_store.py`.
@@ -115,6 +120,8 @@ dependency and is never vendored or patched.
 
 - Comments explain the code in front of the reader and stand on their own. No references to tickets, run
   ids, private documents, dates, people or decision logs.
+- Format knowledge (tensor suffixes, dtypes, scale conventions, record transforms, kernels) lives in
+  `apareto_loader/backends/<name>/` only. Shared code asks the backend; it does not name a format.
 - Keep the plugin surface small: a new vLLM hook needs a line in the docs saying why.
 - Entry points live in `scripts/` and `runners/`; library code goes in `apareto_loader/` where tests can
   import it.

@@ -40,6 +40,10 @@ The expert code that depends on the weight format lives in one backend per forma
 | `nvfp4` | NVFP4 (compressed-tensors or modelopt) | SM120 | patched FlashInfer CUTLASS, FP4 activations |
 | `q4int` | Q4INT pack-quantized (compressed-tensors, asymmetric, groups of 128) | compute capability 8.0+ | Triton, bf16 activations |
 
+A checkpoint is accepted only if its expert tensors are exactly one backend's: the same names, dtypes and shapes.
+This is checked before the stores are built and again when the server boots (`tests/test_backends.py` has the
+cases that must be refused).
+
 A Q4INT checkpoint goes through the same steps; give its directory and keep the stores on NVMe:
 
 ```bash

@@ -112,7 +112,10 @@ OpenAI-compatible server. [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) has the f
 
 ## What you need
 
-- Linux x86-64 and an NVIDIA **SM120** GPU (RTX 50-series), with a CUDA 13 driver and toolkit. The default
+- Linux x86-64 and an NVIDIA **SM120** GPU (RTX 50-series), with a CUDA 13 driver and toolkit. Everything on
+  this page is measured on that setup. A second expert backend serves a Q4INT checkpoint of the same model on
+  older cards (compute capability 8.0 and newer); it is implemented and has its own gates, and its benchmark is
+  not part of the results here ([docs/Q4INT-RUNNING.md](docs/Q4INT-RUNNING.md)). The default
   profile is sized for 16 GB (developed on an RTX 5070 Ti); for a smaller card use `--profile code-12gb` or `--profile code-8gb` ([measured for a 12 GB budget](docs/MEMORY.md#a-12-gb-card-simulated)).
 - Host RAM: 27 GiB free per server, so a 32 GB machine for one server (the whole 17 GiB expert store is pinned;
   measured peak 26.6 GiB with three requests and 21.6 GiB with one, [docs/MEMORY.md](docs/MEMORY.md)), and at
