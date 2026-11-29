@@ -65,14 +65,15 @@ def cuda_home():
 
 
 def _arch():
+    """TORCH_CUDA_ARCH_LIST when set (the installer's prebuild), else the current GPU."""
     import torch
-    if torch.cuda.is_available():
+    listed = os.environ.get('TORCH_CUDA_ARCH_LIST', '').replace(';', ' ').split()
+    if listed:
+        major, minor = (int(x) for x in listed[0].split('+')[0].split('.')[:2])
+    elif torch.cuda.is_available():
         major, minor = torch.cuda.get_device_capability()
     else:
-        arch = os.environ.get('TORCH_CUDA_ARCH_LIST', '').split(';')[0].split()[0]
-        if not arch:
-            raise RuntimeError('No GPU visible: set TORCH_CUDA_ARCH_LIST to the GPU to build for (e.g. 8.6 or 12.0)')
-        major, minor = (int(x) for x in arch.split('.')[:2])
+        raise RuntimeError('No GPU visible: set TORCH_CUDA_ARCH_LIST to the GPU to build for (e.g. 8.6 or 12.0)')
     return f'{major}{minor}'
 
 

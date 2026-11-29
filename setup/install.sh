@@ -50,12 +50,23 @@ step "1/7 prerequisites"
 command -v uv >/dev/null || command -v python3.12 >/dev/null || die "need uv (recommended) or python3.12"
 command -v nvidia-smi >/dev/null || die "need an NVIDIA driver (nvidia-smi not found)"
 nvidia-smi --query-gpu=index,name,memory.total,compute_cap --format=csv,noheader | sed 's/^/  gpu /'
-if ! nvidia-smi --query-gpu=compute_cap --format=csv,noheader | grep -q '^12\.0'; then
-  echo "  warning: no compute capability 12.0 (SM120) GPU found; the MoE kernels are built for SM120 only"
+# Which expert backends a GPU runs (apareto_loader/backends): nvfp4 checkpoints need SM120 (compute capability 12.0);
+# int4 checkpoints run on compute capability 8.0 and newer.
+if nvidia-smi --query-gpu=compute_cap --format=csv,noheader | grep -q '^12\.0'; then
+  echo "  SM120 GPU: serves nvfp4 and int4 checkpoints"
+elif nvidia-smi --query-gpu=compute_cap --format=csv,noheader | grep -qE '^(8|9|1[0-9])\.'; then
+  echo "  no SM120 GPU: int4 checkpoints only (pass --model-dir with an int4 checkpoint)"
+else
+  echo "  warning: no GPU of compute capability 8.0 or newer found"
 fi
-export CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
-[ -x "$CUDA_HOME/bin/nvcc" ] || die "need the CUDA 13 toolkit (nvcc) at \$CUDA_HOME ($CUDA_HOME) for the CPU-expert kernels"
-echo "  nvcc $("$CUDA_HOME/bin/nvcc" --version | sed -n 's/.*release \([0-9.]*\).*/\1/p')"
+# The CPU-expert kernels need a CUDA nvcc of torch's major version: CUDA_HOME or /usr/local/cuda when it fits, else the
+# compiler the venv's pinned NVIDIA wheels carry (apareto_loader/vllm027/cpu_experts.py: cuda_home).
+if [ -x "${CUDA_HOME:-/usr/local/cuda}/bin/nvcc" ]; then
+  echo "  system nvcc $("${CUDA_HOME:-/usr/local/cuda}/bin/nvcc" --version | sed -n 's/.*release \([0-9.]*\).*/\1/p')" \
+       "(used when its major version is torch's; else the venv's)"
+else
+  echo "  no system CUDA toolkit: the venv's NVIDIA CUDA compiler is used"
+fi
 echo "  host RAM $(awk '/MemTotal/ {printf "%.0f GiB", $2/1048576}' /proc/meminfo)"
 mkdir -p "$(dirname "$STORES")"
 echo "  free disk at stores: $(df -h --output=avail "$(dirname "$STORES")" | tail -1 | tr -d ' ') (needs ~40 GB while building, ~18 GB after)"
@@ -85,25 +96,7 @@ assert 'apareto' in names, names
 print('  vLLM plugin entry point registered:', names)
 EOF
 
-step "4/7 JIT kernels (FlashInfer MoE slot kernel, CPU-expert server)"
-if [ "$PREBUILD" = 1 ]; then
-  MAX_JOBS="${MAX_JOBS:-4}" TORCH_CUDA_ARCH_LIST=12.0 "$PY" - <<'EOF'
-import time
-t = time.time()
-from apareto_loader.backends.nvfp4 import moe_slots
-moe_slots.load()
-print(f'  moe_slots built ({time.time() - t:.0f} s)')
-t = time.time()
-from apareto_loader.vllm027 import cpu_experts
-from apareto_loader import backends
-cpu_experts.module(backends.by_name('nvfp4'))
-print(f'  cpu_experts built ({time.time() - t:.0f} s)')
-EOF
-else
-  echo "  skipped (--no-prebuild); the first boot compiles them"
-fi
-
-step "5/7 checkpoint $MODEL_REPO @ ${MODEL_REVISION:0:8}"
+step "4/7 checkpoint (default: $MODEL_REPO @ ${MODEL_REVISION:0:8})"
 if [ -f "$MODEL/config.json" ] && [ -f "$MODEL/model.safetensors.index.json" ]; then
   echo "  present at $MODEL"
 elif [ "$SKIP_MODEL" = 1 ]; then
@@ -125,6 +118,30 @@ layers, experts = t.get('num_hidden_layers'), t.get('num_experts')
 assert (layers, experts) == (40, 256), f'geometry {layers} layers x {experts} experts; this release needs 40 x 256'
 print(f'  geometry {layers} layers x {experts} experts')
 EOF
+
+step "5/7 JIT kernels of the checkpoint's expert backend"
+if [ "$PREBUILD" = 1 ]; then
+  # Machine code for the newest GPU present, unless TORCH_CUDA_ARCH_LIST names one.
+  ARCH="${TORCH_CUDA_ARCH_LIST:-$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | sort -rn | head -1)}"
+  MAX_JOBS="${MAX_JOBS:-4}" TORCH_CUDA_ARCH_LIST="$ARCH" "$PY" - "$MODEL" <<'EOF'
+import sys
+import time
+from apareto_loader import backends
+from apareto_loader.store import Checkpoint, Ranking
+from apareto_loader.vllm027 import cpu_experts
+with Checkpoint(sys.argv[1], Ranking.expert_order()) as checkpoint:
+    backend = backends.for_schema(checkpoint.schema)
+print(f'  expert backend {backend.NAME}: {backend.GPU}')
+t = time.time()
+backend.prebuild()
+print(f'  {backend.NAME} kernels prepared ({time.time() - t:.0f} s)')
+t = time.time()
+cpu_experts.module(backend)
+print(f'  cpu_experts built ({time.time() - t:.0f} s)')
+EOF
+else
+  echo "  skipped (--no-prebuild); the first boot compiles them"
+fi
 
 step "6/7 expert stores in $STORES"
 if [ -f "$STORES/layer_store/experts.apkl" ] && [ -f "$STORES/expert_store_header.json" ]; then

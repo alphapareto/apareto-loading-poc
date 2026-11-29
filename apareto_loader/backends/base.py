@@ -20,6 +20,9 @@ Layer-store record (built once by setup/build_stores.sh; read verbatim by the GP
   dequant_host_record(address, layout)
                          fp64 (gate [M, H], up [M, H], down [H, M]) of the record at a host address (references)
 
+Setup
+  prebuild()             build the kernels that would otherwise compile at the first boot (setup/install.sh)
+
 Serving
   VLLM_MOE_BACKEND       vLLM's --moe-backend for the checkpoint's native MoE layers, which hold a one-expert
                          placeholder only (the bank computes every routed expert)
@@ -44,7 +47,7 @@ Serving
                                        paged decode: the same for the decode set's host-served records (byte offsets
                                        `base` into the host tier's array)
 """
-REQUIRED = ("NAME", "GPU", "supports", "TRANSFORM", "FIELDS", "field_shapes", "kernel_ready", "checkpoint_fields",
+REQUIRED = ("NAME", "GPU", "supports", "prebuild", "TRANSFORM", "FIELDS", "field_shapes", "kernel_ready", "checkpoint_fields",
             "dequant_host_record", "VLLM_MOE_BACKEND", "HOST_FIELDS", "CPU_OFFSET_FIELDS", "layer_constants", "Compute")
 
 

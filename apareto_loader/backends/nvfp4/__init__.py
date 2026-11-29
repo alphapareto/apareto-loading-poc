@@ -17,6 +17,12 @@ def supports(capability):
     return tuple(capability) == (12, 0)
 
 
+def prebuild():
+    """The patched FlashInfer MoE module (moe_slots.py), a JIT build of several minutes."""
+    from . import moe_slots
+    moe_slots.load()
+
+
 def layer_constants(checkpoint, ranking):
     """[layers, 2]: per layer the smallest input-global scale of gate/up and of down (the FP4 activation scales)."""
     input_suffix = expert_format(checkpoint.schema)[1]['input_scale']

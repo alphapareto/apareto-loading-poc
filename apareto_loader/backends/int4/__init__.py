@@ -16,6 +16,10 @@ def supports(capability):
     return tuple(capability) >= (8, 0)
 
 
+def prebuild():
+    """Nothing ahead of time: the Triton kernels compile at the first boot, before CUDA-graph capture."""
+
+
 def layer_constants(checkpoint, ranking):
     """No per-layer constants: activations stay bf16, and every scale lives in the record."""
     return None
