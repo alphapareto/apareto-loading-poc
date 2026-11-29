@@ -353,6 +353,9 @@ Split, share of picks:
   here. LiveCodeBench is one domain, where one fixed set of experts may fit every request; a mixed workload is
   not measured.
 
+The recorded picks and features are in [results/coverage_nvfp4](../results/coverage_nvfp4), and
+`python3 scripts/keepset_coverage.py` computes these tables from them, at any budget.
+
 The read itself was checked on the first problem: per tap, the features' mean and spread against the bundle's
 own statistics are −0.04 to 0.04 and 0.91 to 1.89, so the features are the ones the predictor expects.
 
