@@ -6,6 +6,8 @@ from .layout import FIELDS, TRANSFORM, checkpoint_fields, dequant_host_record, f
 
 NAME = "int4"
 GPU = "compute capability 8.0 or newer (Ampere and later): Triton kernels"
+# vLLM builds its own int4 MoE kernel for the placeholder layer; Marlin is what it selects on sm_80+ by itself.
+VLLM_MOE_BACKEND = "marlin"
 HOST_FIELDS = ("w13", "s13", "z13", "w2", "s2", "z2")
 CPU_OFFSET_FIELDS = ("w13", "s13", "z13", "w2", "s2", "z2")
 

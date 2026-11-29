@@ -53,6 +53,12 @@ class Compute(torch.nn.Module):
     def kernel_name():
         return 'int4 Triton: decode GEMV (gate/up+SiLU, down+sum), prefill grouped GEMM'
 
+    def published(self, fields, layer, local, slots):
+        """Nothing to publish: a record carries all its scales."""
+
+    def publish_host(self, host_array, layout, base, layer_of, local, keep):
+        """Nothing to publish: a record carries all its scales."""
+
     def run(self, fields, layer, hidden, ids, weights, output, table, host):
         tokens = hidden.shape[0]
         if output is None:

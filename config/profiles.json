@@ -107,5 +107,30 @@
       "async_scheduling": true,
       "host": "127.0.0.1"
     }
+  },
+  "code-8gb-int4": {
+    "description": "int4 checkpoint (compressed-tensors pack-quantized, expert backend int4) on an 8 GB sm_80+ card, sized on an RTX 3070 Ti: budget 34% (3,482), one request at a time, the 8 GB profile's context. Bank slots: a first value while memory is measured. CPU-served experts and the rescue rule are not enabled yet (keep-set experts outside the bank are read from host RAM over PCIe), so this profile is for correctness smokes, not for benchmarks.",
+    "bundles": {
+      "think_bundle": "code/think",
+      "midrun_bundle": "code/midrun",
+      "answer_bundle": "code/answer"
+    },
+    "server": {
+      "budget": 3482,
+      "gpu_experts": 1500,
+      "host_tier_gib": 17.0,
+      "kv_cache_memory_bytes": 740000000,
+      "activation_reserve_bytes": 250000000,
+      "gpu_margin_bytes": 209715200,
+      "max_num_seqs": 1,
+      "max_model_len": 33737,
+      "max_num_batched_tokens": 1024,
+      "midrun_every": 1056,
+      "midrun_weight": 0.5,
+      "midrun_at_prefill": true,
+      "ladder": "config/ladder.json",
+      "async_scheduling": true,
+      "host": "127.0.0.1"
+    }
   }
 }
