@@ -130,17 +130,22 @@ class BankScheduler(Scheduler):
         for batch in outputs.values():
             for output in batch.outputs:
                 if output.finish_reason is not None:
-                    self.selected_masks.pop(output.request_id, None)
-                    self.phase_masks.pop(output.request_id, None)
-                    self.phase_kinds.pop(output.request_id, None)
+                    self.forget(output.request_id)
         return outputs
+
+    def forget(self, rid):
+        """Everything this scheduler keeps per request, released when the request ends in any way (finished,
+        aborted by its client while running, waiting or paused, or rejected). Idempotent."""
+        self.selected_masks.pop(rid, None)
+        self.phase_masks.pop(rid, None)
+        self.phase_kinds.pop(rid, None)
+        if self.pause is not None:
+            self.pause.finish(rid)
 
     def finish_requests(self, request_ids, finished_status):
         requests = super().finish_requests(request_ids, finished_status)
         for request in requests:
-            self.selected_masks.pop(request.request_id, None)
-            self.phase_masks.pop(request.request_id, None)
-            self.phase_kinds.pop(request.request_id, None)
+            self.forget(request.request_id)
         return requests
 
 

@@ -5,11 +5,12 @@
 The request is a short LiveCodeBench-style problem with thinking on and max_tokens 2,500, so a midrun refresh
 (every 1,056 thinking tokens by default) falls inside it unless the model closes `</think>` first. Checks:
   1 the server boots and answers (a non-empty completion)
-  2 the boot record holds the requested settings (budget, max_num_seqs, rescue, midrun, ladder)
-  3 the think selection cut exactly the budget, with the reference's per-layer quota
+  2 the boot record holds the requested settings: the profile's budget, max_num_seqs, rescue, midrun interval and
+    ladder, each replaced by the override given after `--`, compared value by value
+  3 every think selection and every refresh kept exactly the reference's per-layer quota at the budget
   4 refreshes happened when midrun is on and thinking ran past the interval, and none when it is off
-  5 thinking-off, select=false, another budget and a raw prompt without the thinking-on generation prompt are
-    refused, and the server keeps serving
+  5 thinking-off, select=false, another budget, a client-supplied ladder and a raw prompt without the thinking-on
+    generation prompt are each refused with HTTP 400, and a valid request after them is served
 Prints PASS/FAIL per check and exits nonzero on any failure. Uses one GPU for a few minutes.
 """
 import argparse
@@ -35,6 +36,25 @@ PROBLEM = ('You will be given a question (problem specification) and will genera
            'before answering.\n\nYou will use the following starter code to write the solution to the problem and '
            'enclose your code within delimiters.\n```python\nclass Solution:\n    def subarraysDivByK(self, nums: '
            'List[int], k: int) -> int:\n        \n```\n\n')
+
+
+def requested(profile, overrides):
+    """The settings the server was asked for: the profile's, each replaced by its override after `--`."""
+    server = json.loads((ROOT / 'config' / 'profiles.json').read_text())[profile]['server']
+    want = {'budget': server['budget'], 'max_num_seqs': server['max_num_seqs'], 'cpu_rescue': server.get('cpu_rescue'),
+            'midrun_every': server.get('midrun_every'), 'ladder': server.get('ladder')}
+    for name in want:
+        flag = '--' + name.replace('_', '-')
+        if flag in overrides:
+            want[name] = overrides[overrides.index(flag) + 1]
+    for name in ('budget', 'max_num_seqs', 'midrun_every'):
+        want[name] = None if want[name] is None else int(want[name])
+    if want['midrun_every'] == 0:
+        want['midrun_every'] = None
+    if want['cpu_rescue'] == 'off':
+        want['cpu_rescue'] = None
+    want['ladder'] = want['ladder'] not in (None, 'off')
+    return want
 
 
 def main():
@@ -82,21 +102,25 @@ def main():
                 ('thinking off', 'chat/completions', {**body, 'max_tokens': 4, 'chat_template_kwargs': {'enable_thinking': False}}),
                 ('select=false', 'chat/completions', {**body, 'max_tokens': 4, 'vllm_xargs': {'select': False}}),
                 ('another budget', 'chat/completions', {**body, 'max_tokens': 4, 'vllm_xargs': {'expert_budget': 4000}}),
+                ('a client-supplied ladder', 'chat/completions', {**body, 'max_tokens': 4, 'vllm_xargs': {'ladder': '{}'}}),
                 ('raw prompt without the thinking-on generation prompt', 'completions',
                  {'model': body['model'], 'max_tokens': 4, 'prompt': 'Write a Python function that adds two numbers.'})):
             attempt = urllib.request.Request(f'http://127.0.0.1:{args.port}/v1/{path}', data=json.dumps(refused).encode(),
                                              headers={'Content-Type': 'application/json'})
             try:
                 with urllib.request.urlopen(attempt, timeout=600) as response:
-                    answer = json.loads(response.read())
-                refusals[name] = answer['choices'][0].get('finish_reason') not in ('stop', 'length')
+                    refusals[name] = response.status      # served: not a refusal
             except urllib.error.HTTPError as error:
-                refusals[name] = 400 <= error.code < 600
-        check('refusals', all(refusals.values()), json.dumps(refusals))
+                refusals[name] = error.code
+        # A refusal is the client's error: 400. A 500 means a handler failed, which is not a refusal.
+        check('refusals', all(code == 400 for code in refusals.values()), json.dumps(refusals))
         # A single-request server writes a request's decode record when the next request arrives: send one.
         flush = urllib.request.Request(f'http://127.0.0.1:{args.port}/v1/chat/completions', headers={'Content-Type': 'application/json'},
                                        data=json.dumps({**body, 'max_tokens': 1}).encode())
-        urllib.request.urlopen(flush, timeout=600).read()
+        with urllib.request.urlopen(flush, timeout=600) as response:
+            after = json.loads(response.read())
+        check('served after the refusals', after['choices'][0].get('finish_reason') in ('stop', 'length'),
+              f"finish_reason {after['choices'][0].get('finish_reason')}")
         usage = reply.get('usage', {})
         check('served', bool(message.get('content') or message.get('reasoning')), f"usage {usage}")
         startup = json.loads((Path(f'{prefix}_selection') / 'startup.json').read_text())
@@ -105,14 +129,22 @@ def main():
         think = [r for r in rows if r.get('mode') == 'think']
         refreshes = [r for r in rows if r.get('kind') == 'midrun_swap' and 'keep_sha256' in r]
         config = json.loads(ready.read_text())
-        check('boot record', True, f"budget {config['budget']}, max_num_seqs {config.get('max_num_seqs')}, "
-              f"rescue {expert.get('cpu_rescue')}, midrun {(startup.get('midrun') or {}).get('every')}")
+        want = requested(args.profile, extra)
+        got = {'budget': (startup.get('think') or {}).get('budget'), 'max_num_seqs': startup.get('max_num_seqs'),
+               'cpu_rescue': expert.get('cpu_rescue'), 'midrun_every': (startup.get('midrun') or {}).get('every'),
+               'ladder': startup.get('ladder') is not None}
+        differ = {name: {'requested': want[name], 'served': got[name]} for name in want if want[name] != got[name]}
+        check('boot record', not differ, json.dumps(differ or got))
         from rstar_emit import Selector
         bundle = (startup.get('think') or {}).get('think_bundle')
         budget = config['budget']
-        quota = Selector(bundle).quota(budget) if bundle else None
-        check('think selection at the budget', bool(think) and all(r.get('budget') == budget for r in think),
-              f'{len(think)} think selections at {budget}; quota {None if quota is None else quota.tolist()[:6]}...')
+        quota = Selector(bundle).quota(budget).tolist()
+        kept = [r.get('think_keep_per_layer') for r in think] + [r.get('keep_per_layer') for r in refreshes]
+        wrong = [k for k in kept if k != quota]
+        check('per-layer quota', bool(think) and all(r.get('budget') == budget for r in think) and not wrong
+              and sum(quota) == budget,
+              f'{len(think)} think selections and {len(refreshes)} refreshes at {budget}, {len(wrong)} off the quota '
+              f'{quota[:6]}...')
         thought = max((r['phases']['think']['tokens'] for r in rows if r.get('kind') == 'decode_phases'
                        and 'think' in r.get('phases', {}) and r['phases']['think']['tokens'] > 1), default=0)
         every = (startup.get('midrun') or {}).get('every')

@@ -70,6 +70,17 @@ class SchedulerPause:
             self.counts['paused_tokens'] += held
         return self.native_preempt(request, timestamp, drop_stale_output)
 
+    def finish(self, rid):
+        """A request ended (finished, aborted by its client, or rejected), in whatever state: forget that it is
+        paused, give back blocks taken for a resume that will not happen, and withdraw instructions not yet sent.
+        The worker drops its host pages when it sees the request among the finished ones. Safe to call repeatedly
+        and for requests that were never paused."""
+        self.paused.pop(rid, None)
+        taken = self.resuming.pop(rid, None)
+        if taken is not None:
+            self.pool.free_blocks([b for group in taken[1] for b in group])
+        self.ops = [op for op in self.ops if op[1] != rid]
+
     def computed_blocks(self, request):
         rid = request.request_id
         held = self.paused.get(rid)
@@ -140,6 +151,8 @@ class WorkerPause:
                     host.append(('onload', (rid, 'kv'), 0, held, attention))
                     self.pending[rid] = held
             self.tier.run(host)
+            for rid in getattr(scheduler_output, 'finished_req_ids', None) or ():
+                self.finish(rid)
             result = original(scheduler_output)
             for rid in [r for r in self.pending if r in scheduler_output.num_scheduled_tokens]:
                 held = self.pending.pop(rid)
@@ -153,6 +166,16 @@ class WorkerPause:
                       flush=True)
             return result
         runner._update_states = update_states
+
+    def finish(self, rid):
+        """A request ended while its rows were on the host, or before its resume completed: return its pages to
+        the arena. Safe to call repeatedly and for requests that hold nothing."""
+        self.pending.pop(rid, None)
+        held = [key for key in ((rid, 'kv'), (rid, 'gdn')) if key in self.tier.entries]
+        if held:
+            self.tier.run([('drop', key) for key in held])
+            print('APARETO pause-dropped ' + json.dumps({'request_id': rid, 'entries': len(held), **self.tier.counts}),
+                  flush=True)
 
     def attention_groups(self):
         groups = self.runner.kv_cache_config.kv_cache_groups

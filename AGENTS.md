@@ -122,6 +122,9 @@ dependency and is never vendored or patched.
   ids, private documents, dates, people or decision logs.
 - Format knowledge (tensor suffixes, dtypes, scale conventions, record transforms, kernels) lives in
   `apareto_loader/backends/<name>/` only. Shared code asks the backend; it does not name a format.
+- A request can end at any point (finished, rejected, or dropped by its client while running, waiting or paused).
+  Per-request state is released in one place per component (`BankScheduler.forget`, `WorkerPause.finish`), safe to
+  call twice; new per-request state goes there too (`tests/test_lifecycle.py`).
 - Keep the plugin surface small: a new vLLM hook needs a line in the docs saying why.
 - Entry points live in `scripts/` and `runners/`; library code goes in `apareto_loader/` where tests can
   import it.

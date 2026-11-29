@@ -27,11 +27,22 @@ from apareto_loader.vllm027.run_paths import run_path
 
 
 def build_controller(params):
-    """The controller for one request, or None when it carries no ladder."""
+    """The controller for one request, or None when it carries no ladder. The middleware builds the configuration
+    and refuses a client's; one that still arrives malformed (a route the middleware does not cover) must not fail
+    the batch it shares with other requests, so that request runs without a ladder and the fact is logged."""
     extra = getattr(params, 'extra_args', None) or {}
-    cfg = extra.get('ladder')
-    if not cfg:
+    if not extra.get('ladder'):
         return None
+    try:
+        return _build(extra)
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        print('APARETO ladder-invalid ' + json.dumps({'request': str(extra.get('session', '?')),
+                                                      'error': f'{type(error).__name__}: {error}'}), flush=True)
+        return None
+
+
+def _build(extra):
+    cfg = extra['ladder']
     cfg = dict(json.loads(cfg) if isinstance(cfg, str) else cfg)
     cfg.setdefault('tag_id', 248069)
     cfg.setdefault('wait_cap', 200)
@@ -45,7 +56,9 @@ def build_controller(params):
     cfg['ends_nl'] = ends.__contains__
     if cfg['nl_id'] not in ends:
         raise ValueError('ladder: nl_id must itself be a line boundary')
-    return LadderController(cfg), str(extra.get('session', '?'))
+    controller = LadderController(cfg)
+    int(controller.cfg['final']['at_tok'])      # read when the request joins the batch
+    return controller, str(extra.get('session', '?'))
 
 
 class LadderLogitsProcessor(LogitsProcessor):

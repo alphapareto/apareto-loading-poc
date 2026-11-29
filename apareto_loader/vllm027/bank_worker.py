@@ -128,7 +128,9 @@ class BankWorker(Worker):
         startup = {'read': 'rollback_spacer', 'spacer_token_ids': list(self.spacer.spacer),
                    'spacer_state_scratch_bytes': self.spacer.scratch_bytes, 'engine': 'bank',
                    'load_report': model.apareto_load_report,
-                   'think': self._think_record(), 'midrun': self.midrun_record}
+                   'think': self._think_record(), 'midrun': self.midrun_record,
+                   'ladder': self.config.ladder,
+                   'max_num_seqs': self.vllm_config.scheduler_config.max_num_seqs}
         with (directory / 'startup.json').open('x') as output:
             json.dump(startup, output)
         self.selection_log = (directory / 'selections.jsonl').open('x')
@@ -608,7 +610,7 @@ class BankWorker(Worker):
                 previous = state['keep']
                 host, tier, before = self.engine.loader.host, dict(self.engine.loader.host.stats), self.engine.loader.bytes
                 row.update(previous_keep_sha256=array_digest(previous), keep_sha256=array_digest(keep),
-                           added=int((keep & ~previous).sum()), dropped=int((previous & ~keep).sum()),
+                           keep_per_layer=keep.sum(axis=1).tolist(), added=int((keep & ~previous).sum()), dropped=int((previous & ~keep).sum()),
                            moved_from_static=int((keep & ~midrun['static_keep']).sum()))
                 swap = time.perf_counter()
                 if not self._decode_set(state, rid, keep, row):
@@ -774,6 +776,7 @@ class BankWorker(Worker):
                 masks['think'] = keep
         if not post:
             row['answer_only_experts'] = int((masks['answer'] & ~masks['think']).sum())
+        row['think_keep_per_layer'] = masks['think'].sum(axis=1).tolist()   # what the per-layer quota gate reads
         if self.engine.predicted is not None and self.think_selector is not None:
             row['early_recall'] = float((self.engine.predicted & masks['think']).sum() / masks['think'].sum())
         if not self._decode_set(state, request_id, masks['think'], row):
