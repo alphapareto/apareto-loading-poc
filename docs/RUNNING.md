@@ -217,6 +217,33 @@ Here the `--cpu-experts` option is what makes it usable: without it about 110 ex
 for every token. Of the 175 LiveCodeBench problems, 60 stayed within a 32k context in all three published runs; the benchmark
 as published needs 64k.
 
+### An 8 GB sm_86 card with an int4 checkpoint
+
+Measured on an RTX 3070 Ti (8 GB, 7,840 MiB addressable, PCIe 3.0 x4) with an i5-6400 (4 cores) and 30 GiB of
+DDR4-2133, serving an int4 checkpoint (expert backend `int4`, [INSTALL.md](INSTALL.md#int4-checkpoints-on-other-gpus)):
+
+```bash
+export CUDA_DEVICE_ORDER=PCI_BUS_ID APARETO_MODEL=/path/to/int4-checkpoint APARETO_STORES=/path/to/stores
+python3 scripts/serve.py --profile code-8gb-int4 --device 4
+```
+
+The profile keeps the benchmark's 64k context (65,737 tokens, 16-bit KV, 1.4 GB) and budget 3,482, with
+`--gpu-experts 1680 --gpu-margin-bytes 52428800 --activation-reserve-bytes 41000000
+--cpu-experts cores=auto:3,absent=cpu,admit=off` and the code profiles' rescue rule. An int4 expert record is
+1,634,304 bytes.
+
+| | value (measured, 3 boots unless stated) |
+|---|---|
+| GPU free after the dense weights | 4,239,523,840 B |
+| free at the peak, 1,680 slots | 53.1, 53.1 and 63.1 MiB (full 1,024-token prefill chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt) |
+| host RAM peak of the server | 21.4 GB |
+| decode | 29.5 tokens/s thinking at short context, 26.0 tokens/s after a 31k-token prompt (one boot) |
+| CPU experts | about 2.9 per layer and token including rescues; timeouts on about 0.5% of layer calls |
+
+On a 4-core CPU the CPU experts get 3 cores: with all 4, every layer call took about 6 ms whatever the number of
+experts (the expert threads spin and starve the server's own threads); with 3, one expert takes 93 µs, four 278 µs,
+eight 1,077 µs per layer call (`tests/int4/test_cpu_experts.py`).
+
 ### The `--cpu-experts` setting
 
 The value is a comma-separated list:
@@ -292,6 +319,7 @@ runs at budget 5,018. [RESULTS.md](RESULTS.md#other-budgets-24-problems) reports
 
 ```bash
 bash runners/lcb/run_subset.sh 3482 42 0          # the 24 problems at budget 3,482, seed 42, GPU 0
+PROFILE=code-8gb-int4 bash runners/lcb/run_subset.sh 3482 42 4     # the same with another profile (here GPU 4)
 DEVICES="0 1" bash runners/lcb/budget_study.sh    # six budgets x three seeds over two GPUs: 18 runs
 ~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py ~/.apareto/results/lcb/lcb_flip24_b*
 ```
@@ -299,8 +327,9 @@ DEVICES="0 1" bash runners/lcb/budget_study.sh    # six budgets x three seeds ov
 `run_subset.sh` is `run.sh` with two changes: the server gets `--budget`, and lighteval runs
 `runners/lcb/subset_task.py`, which is lighteval's own `lcb:codegeneration_v6` task with a filter on the problem
 id. Prompts, sampling and scoring are unchanged, so a problem is asked exactly as in the full run. A fourth
-argument names another list (a JSON file with `name` and `question_ids`), and `SERVER_ARGS` passes further server
-options. `budget_study.sh` runs the budgets in `BUDGETS` and seeds in `SEEDS` (defaults: 2970 3482 4301 5018 5734
+argument names another list (a JSON file with `name` and `question_ids`), `PROFILE` names the serving profile
+(default `code`; a run with `PROFILE` set has it in its tag, `lcb_flip24_<profile>_b<budget>_s<seed>_<time>`), and
+`SERVER_ARGS` passes further server options. `budget_study.sh` runs the budgets in `BUDGETS` and seeds in `SEEDS` (defaults: 2970 3482 4301 5018 5734
 6451 and 42 1234 4158) from one queue, one run per GPU at a time. `summarize_subset.py` prints one row per run and
 the mean and standard deviation per budget, split into trained and held-out problems; it needs the harness's
 Python because it reads lighteval's details.
