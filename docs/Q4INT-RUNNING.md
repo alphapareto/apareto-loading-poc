@@ -130,13 +130,20 @@ physical                                                     8,192 MiB
  expert bank: 1,680 slots × 1,634,304 B                      2,618 MiB   measured
  KV cache + DeltaNet state, 65,737 tokens, bf16              1,335 MiB   set (1,400,000,000 B)
  activations, CUDA-graph pools, CPU-path buffers               ~29 MiB   derived
- free at the peak                                           53–63 MiB    measured, 4 boots
+ free at the peak                                           49–63 MiB    measured, 7 boots
 ```
 
 How the bank size was found: boot with stress requests that reach the worst moments (full 1,024-token prefill
 chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt), read the free memory at the peak from the
 allocator's counters (`APARETO_MEMORY_STATS`) and NVML, and add slots until about 50 MiB remain. The two agreed to
 the MiB; vLLM's own startup profile is far more pessimistic and is not used as a limit (as on SM120).
+
+The free memory varies between boots, not within a run: the allocator's reserved peak stays at its level after
+startup (the KV cache is reserved at boot, the CUDA-graph pools are fixed after capture), and both 8-hour flip24 runs
+ended with the 61.1 MiB they had after the first request. Over 7 boots with 1,680 slots the minimum was 49.1 to 63.1
+MiB. The launcher stops the server when the sampled NVML peak passes the addressable memory minus
+`gpu_margin_bytes` (`scripts/serve_bank.py`), so the margin has to sit below that spread: with 50 MiB one boot was
+stopped at 49.1 MiB; the profile uses 40 MiB.
 
 The KV cache of this model, in vLLM's layout: ten pools, each shared by one full-attention layer and three DeltaNet
 layers, in blocks of 1,114,112 B (the DeltaNet state's size). DeltaNet takes one block per layer and request at any
@@ -145,11 +152,11 @@ length; full attention holds 544 tokens per block in bf16. So the KV bytes are (
 layers only (the DeltaNet state stays bf16, its errors would accumulate) would hold 1,088 tokens per block: 713 MB at
 65,737 tokens, about 409 more bank slots (predicted, not measured; on sm_86 it also changes vLLM's attention backend).
 
-Host RAM: the host tier pins the whole Q4INT store (15.6 GiB); the server's peak was 21.4 GB.
+Host RAM: the host tier pins the whole Q4INT store (15.6 GiB); the server's peak was 21.4 to 21.5 GB.
 
 ## 4. Verification
 
-All on this machine, before the benchmark ran (**measured**):
+All on this machine (**measured**). Before the benchmark ran:
 
 | gate | result |
 |---|---|
@@ -159,6 +166,18 @@ All on this machine, before the benchmark ran (**measured**):
 | `tests/check_rescue_log.py` (2 boots) | think agreement 0.99975 and 0.99981 with the rule (pass ≥ 0.999); no illegal rescue |
 | `tests/smoke_server.py --profile code-8gb-q4int` | all checks pass: refusals, serving, boot record, think selection at the budget with the reference's quota, refreshes |
 | memory, 3 boots | 53.1, 53.1 and 63.1 MiB free at the peak |
+
+After the backend descriptors and the request-lifecycle changes (the code of this page), with the 40 MiB margin:
+
+| gate | result |
+|---|---|
+| `tests/test_backends.py` | all 38 checks pass (descriptors, schema validation, isolated discovery, interface, layout check, CPU offsets) |
+| `tests/test_lifecycle.py` | all 26 checks pass |
+| `tests/test_quota.py`, `tests/check_bundles.py` | pass |
+| `tests/q4int/test_store.py`, `test_kernels.py`, `test_cpu_experts.py` | pass, with the same errors as before to the last digit |
+| `tests/smoke_server.py --profile code-8gb-q4int` (value-by-value boot record, per-layer quota on every selection and refresh, HTTP 400 refusals, a request served after them) | pass |
+| `tests/check_rescue_log.py` | think agreement 0.999914, answer 1.0; no illegal rescue |
+| memory | 49.1, 51.1 and 53.1 MiB free at the peak over 3 boots |
 
 The NVFP4 code was moved into `backends/nvfp4` without arithmetic changes and checked on this machine against the
 previous code: record layout, store bytes, engine state, every argument of the CUTLASS call, and the CPU-expert
@@ -193,12 +212,14 @@ line of arithmetic (backend, kernels, profile values are the same). Summarize th
 | seed | solved / 24 | trained (13) | held out (11) | router picks computed | rescued |
 |---|---|---|---|---|---|
 | 42 | 16 | 8 | 8 | 76.5% | 3.1% |
-| 1234 | running | | | | |
-| 4158 | queued | | | | |
+| 1234 | 13 | 8 | 5 | 77.0% | 3.1% |
+| 4158 | not run yet | | | | |
 
 The NVFP4 reference at the same budget on an RTX 5070 Ti: 14, 10 and 12 solved (12.0 ± 2.0), 75.4% of picks
-computed. One seed is one run (**measured, 1 boot**); the comparison waits for all three.
+computed; for the same seeds, 42 and 1234, it solved 14 and 10. Two seeds are two runs (**measured, 2 boots**,
+14.5 ± 2.1); the comparison waits for the third.
 
+Per seed 1234 (measured): 8 h 22 min; thinking decode 47.6 tokens/s median per request; no server error.
 Per seed 42 (measured): 8 h 20 min for the 24 problems; 13 of them thought past 60,000 tokens; the longest request
 decoded 62,634 tokens in 1,580 s (lighteval's timeout is 2,400 s); thinking decode 47.6 tokens/s median per request,
 the answer phase 50.8 tokens/s; no server error.
@@ -247,7 +268,7 @@ of picks computed at 34%, seed 42).
 | keep-set on the GPU | 1,680 of 3,482; the rest and most rescues on the CPU | all (5,256 slots) |
 | arithmetic | GPU bf16 activations, CPU int8 | GPU FP4 activations, CPU int8 for rescues |
 | requests at once | 1 | up to 3 |
-| GPU margin | 50 MiB | 200 MiB |
+| GPU margin | 40 MiB | 200 MiB |
 
 Budget, quota, R\* bundles, rescue rule, midrun, ladder, context, sampling and scoring are the same; the bundles
 are byte for byte those of the NVFP4 runs (`tests/check_bundles.py`). A difference in

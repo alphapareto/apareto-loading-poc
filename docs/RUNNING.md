@@ -229,16 +229,16 @@ python3 scripts/serve.py --profile code-8gb-q4int --device 4
 ```
 
 The profile keeps the benchmark's 64k context (65,737 tokens, 16-bit KV, 1.4 GB) and budget 3,482, with
-`--gpu-experts 1680 --gpu-margin-bytes 52428800 --activation-reserve-bytes 41000000
+`--gpu-experts 1680 --gpu-margin-bytes 41943040 --activation-reserve-bytes 41000000
 --cpu-experts cores=auto:3,absent=cpu,admit=off` and the code profiles' rescue rule. A Q4INT expert record is
 1,634,304 bytes.
 
 | | value (measured, 3 boots unless stated) |
 |---|---|
 | GPU free after the dense weights | 4,239,523,840 B |
-| free at the peak, 1,680 slots | 53.1, 53.1 and 63.1 MiB (full 1,024-token prefill chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt) |
-| host RAM peak of the server | 21.4 GB |
-| decode | 29.5 tokens/s thinking at short context, 26.0 tokens/s after a 31k-token prompt (one boot) |
+| free at the peak, 1,680 slots | 49.1 to 63.1 MiB over 7 boots (full 1,024-token prefill chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt); the spread is between boots, so the margin is 40 MiB ([Q4INT-RUNNING.md](Q4INT-RUNNING.md#3-memory-budget-of-an-8-gb-card-at-64k-context)) |
+| host RAM peak of the server | 21.4 to 21.5 GB |
+| decode | 47.6 tokens/s thinking, median per request over the flip24 runs (2 boots, 48 requests); 26.0 tokens/s after a 31k-token prompt in a stress boot |
 | CPU experts | about 2.9 per layer and token including rescues; timeouts on about 0.5% of layer calls |
 
 On a 4-core CPU the CPU experts get 3 cores: with all 4, every layer call took about 6 ms whatever the number of
