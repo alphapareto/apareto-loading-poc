@@ -292,6 +292,53 @@ Every run, as problems solved of 24 (trained / held out):
   budget the bundles list; its per-layer quota comes from `interpolate_quota`
   ([HOW-IT-WORKS.md §3](HOW-IT-WORKS.md#3-rankfield-r)).
 
+## Output length against the budget
+
+Does the model write more when it runs on fewer experts? Tokens generated per problem, reasoning and answer
+together (**measured**). The masked figures are the server's per-request counts (`decode_phases` in each run's
+`selections.jsonl`); the dense figures are the completion lengths the research code recorded for its runs.
+
+All 175 problems, mean tokens per problem:
+
+| | seed 42 | seed 1234 | seed 4158 | mean |
+|---|---|---|---|---|
+| dense, research code, no nudging | 33,408 | 32,838 | 33,708 | 33,318 |
+| masked + nudging at 49%, this release | 38,359 | 37,124 | 38,387 | 37,957 |
+| masked + nudging at 34%, this release | 37,787 | 37,309 | 37,085 | 37,394 |
+
+Long requests, of 175 (seeds 42 / 1234 / 4158):
+
+| | reached 60,000 tokens | cut off at the 64,000-token cap |
+|---|---|---|
+| dense | 28 / 29 / 30 | 25 / 24 / 23 |
+| 49% | 43 / 39 / 51 | 21 / 21 / 25 |
+| 34% | 43 / 44 / 43 | 23 / 25 / 22 |
+
+The [24 problems](#other-budgets-24-problems), mean over the three seeds of each budget:
+
+| budget | tokens per problem | median reasoning tokens | requests of 24 ended by the hard nudge | of 24 cut off at the cap |
+|---|---|---|---|---|
+| dense | 51,239 | not split | no nudging | 5.0 |
+| 29% (2,970) | 57,054 | 58,993 | 13.0 | 6.3 |
+| 34% (3,482) | 58,086 | 59,708 | 14.0 | 6.7 |
+| 42% (4,301) | 58,098 | 59,950 | 13.7 | 6.0 |
+| 49% (5,018) | 58,195 | 60,008 | 14.7 | 8.7 |
+| 56% (5,734) | 58,531 | 59,297 | 14.0 | 5.7 |
+| 63% (6,451) | 58,150 | 59,994 | 13.7 | 4.0 |
+
+- **Masked decode writes about 13% more than the dense model,** some 4,000 to 4,600 tokens per problem on the
+  whole benchmark, and more requests run long: 39 to 51 of 175 reach 60,000 tokens against 28 to 30 dense. The
+  number cut off at the cap is the same, since the hard nudge closes the reasoning at 60,000.
+- **The extra length does not grow as the budget falls.** 34% and 49% are equal on the whole benchmark, and on the
+  24 problems every budget from 63% down to 29% lies between 57,000 and 58,600 tokens per problem, with single
+  seeds further apart than the budgets.
+- **What this does not show.** The dense runs differ from the masked ones in code base and in nudging as well as
+  in masking, so the 13% is not the effect of masking alone; nudging should shorten output, not lengthen it
+  (assumed). What the additional text consists of has not been examined. The 24 problems are long by selection:
+  their median reasoning sits at the hard nudge, which leaves them little room to get longer.
+- **For speed this means** a masked run takes about 13% longer per problem than its tokens per second alone
+  would suggest.
+
 ## Speed and memory (`code` profile)
 
 This is a proof that the experts can be predicted, not an optimised server. Three things to keep in mind when
