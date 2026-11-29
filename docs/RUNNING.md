@@ -231,7 +231,7 @@ python3 scripts/serve.py --profile code-8gb-q4int --device 4
 
 The profile keeps the benchmark's 64k context (65,737 tokens, 16-bit KV, 1.4 GB) and budget 3,482, with
 `--gpu-experts 2300 --embed-on-host --gpu-margin-bytes 41943040 --activation-reserve-bytes 41000000
---cpu-experts cores=auto:3,absent=cpu,admit=off` and the code profiles' rescue rule. A Q4INT expert record is
+--cpu-experts cores=auto:3,absent=cpu,admit=off,timeout_us=4000,per_pair_us=500` and the code profiles' rescue rule. A Q4INT expert record is
 1,634,304 bytes.
 
 | | value (measured, 3 boots unless stated) |

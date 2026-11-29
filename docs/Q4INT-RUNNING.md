@@ -207,6 +207,15 @@ With the embedding table in host RAM and 2,300 slots (the current profile):
 | `tests/check_rescue_log.py` (stress boot) | think agreement 0.999785, answer 1.0; no illegal rescue |
 | memory, 3 boots | 61.1, 71.1 and 71.1 MiB free at the peak |
 
+With the CPU path's longer timeout (`timeout_us=4000,per_pair_us=500`, the current profile):
+
+| gate | result |
+|---|---|
+| `tests/smoke_server.py --profile code-8gb-q4int` | pass |
+| `tests/check_rescue_log.py` (stress boot) | think agreement 0.999854, answer 1.0; no illegal rescue |
+| memory, 3 boots | 61.1, 71.1 and 73.1 MiB free at the peak |
+| decode on the stress requests | 65.3 tokens/s thinking with a 6k-token prompt, 62.0 after a 31k-token prompt |
+
 The NVFP4 code was moved into `backends/nvfp4` without arithmetic changes and checked on this machine against the
 previous code: record layout, store bytes, engine state, every argument of the CUTLASS call, and the CPU-expert
 module (CPU kernel, served protocol, GPU fallback) are bitwise equal. Its GPU gates
@@ -273,8 +282,8 @@ recomputed; seed 1234: 257,465 and 800,076) and in about 1% of the first 2,000 t
 the full wait and then a read of the pairs' weights over PCIe 3.0 x4, slower than waiting for the CPU, whose layer
 call takes 93 µs for one expert and 1,077 µs for eight. With 4,000 µs plus 500 µs per pair the GPU waits for the
 CPU in practically every call, and decode on these prompts runs at 70.9 tokens/s: about twice the seeds' setting,
-from the embedding move and the timeout together. The profile keeps the defaults for now; the flip24 seeds ran
-with them.
+from the embedding move and the timeout together. The profile now sets `timeout_us=4000,per_pair_us=500`; the
+flip24 seeds 42 and 1234 ran with the defaults.
 
 **Parallel requests.** With two requests decoding together, the keep-sets overlap strongly (§5, the A/B/C/D
 measurement: another problem's keep-set covers 68.1% of picks against 70.6% for the problem's own), but the
@@ -348,6 +357,6 @@ problems is larger than any budget effect measured on SM120 (RESULTS.md).
   seconds. Small next to minutes of decode on this benchmark.
 - A third of the keep-set (half with the table on the GPU) runs on the CPU here, so the CPU kernel, its core count and
   the CPU path's timeout set the decode speed (§5).
-- Not done yet: the longer CPU timeout in the profile; parallel requests on whole flip24 problems (§5 measured them
+- Not done yet: parallel requests on whole flip24 problems (§5 measured them
   on 2,000-token prefixes); an FP8 KV cache for the full-attention layers (§3); the NVFP4 GPU gates on SM120 after
   the backend move.
