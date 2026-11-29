@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Gate: the int4 backend's GPU expert compute (backends/int4: Compute.run) against a float64 reference.
+"""Gate: the q4int backend's GPU expert compute (backends/q4int: Compute.run) against a float64 reference.
 
-    python3 tests/int4/test_kernels.py [--stores DIR] [--layer N]
+    python3 tests/q4int/test_kernels.py [--stores DIR] [--layer N]
 
 On one layer's real records from the built layer store, in a bank whose slots are a random permutation:
   decode    T = 1, 2, 3, 8 token rows; router ids with dropped picks (-1); experts in the bank, experts read from
@@ -9,7 +9,7 @@ On one layer's real records from the built layer store, in a bank whose slots ar
   prefill   T = 17, 37, 512, 1024, every expert in the bank, uneven expert loads
   graph     decode captured in a CUDA graph and replayed on new inputs equals the eager result
 The reference: the record's weights (layout.dequant_fields, bit-equal to compressed-tensors' decompression,
-tests/int4/test_store.py), silu(gate x) * up x rounded to bf16 as the kernels round it, down, the routing-weighted
+tests/q4int/test_store.py), silu(gate x) * up x rounded to bf16 as the kernels round it, down, the routing-weighted
 sum, all in float64. Pass: max |error| <= 1e-2 x max |reference| per case, and exact zeros where nothing is computed.
 Timings are printed for information.
 """
@@ -24,8 +24,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from apareto_loader import paths
-from apareto_loader.backends import int4
-from apareto_loader.backends.int4 import layout as L
+from apareto_loader.backends import q4int
+from apareto_loader.backends.q4int import layout as L
 from apareto_loader.layer_store import LayerStore
 
 FAILED = []
@@ -47,7 +47,7 @@ def main():
     rng = np.random.default_rng(args.seed)
     torch.manual_seed(args.seed)
     dev = torch.device('cuda')
-    store = LayerStore(args.stores / 'layer_store' / 'experts.apkl', transform=int4.TRANSFORM)
+    store = LayerStore(args.stores / 'layer_store' / 'experts.apkl', transform=q4int.TRANSFORM)
     layout, stride = store.layout, store.stride
     raw = np.empty(256 * stride, dtype=np.uint8)
     store.read_into(args.layer, 0, 256, raw)
@@ -66,7 +66,7 @@ def main():
     # bank: slot of expert e = perm[e]; capacity 300 (the rest placeholders)
     capacity = 300
     perm = rng.permutation(capacity)[:256]
-    compute = int4.Compute(layout, None, 40, 256, 1024, dev)
+    compute = q4int.Compute(layout, None, 40, 256, 1024, dev)
     fields = {}
     dt = {'uint8': torch.uint8, 'bfloat16': torch.bfloat16}
     for name, f in layout.items():
@@ -112,7 +112,7 @@ def main():
     tab = table_for(np.flatnonzero(in_bank))
     host = torch.zeros((40, 6, 256), dtype=torch.int64)
     for e in np.flatnonzero(on_host):
-        for fi, name in enumerate(int4.HOST_FIELDS):
+        for fi, name in enumerate(q4int.HOST_FIELDS):
             host[args.layer, fi, e] = base + e * stride + layout[name]['offset']
     host = host.to(dev)
     served = in_bank | on_host

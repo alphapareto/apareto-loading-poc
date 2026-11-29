@@ -1,4 +1,4 @@
-"""int4 experts (compressed-tensors "pack-quantized", asymmetric, groups of 128): the kernel-ready record.
+"""q4int experts (compressed-tensors "pack-quantized", asymmetric, groups of 128): the kernel-ready record.
 
 Checkpoint layout, per projection with N output rows and K inputs (gate/up: N 512, K 2048; down: N 2048, K 512):
   weight_packed      int32 [N, K/8]     value k of row n is nibble k % 8 of word k / 8 (low nibble first)
@@ -39,7 +39,7 @@ def geometry(schema, names):
         got = {role: schema[f"{projection}.{names[role]}"]["shape"] for role in ("packed", "block_scale", "zero_point")}
         if (got["packed"] != [n, k // 8] or got["block_scale"] != [n, k // GROUP]
                 or got["zero_point"] != [n // 8, k // GROUP] or k % GROUP or n % 8):
-            raise ValueError(f"int4 {projection} tensors {got} do not fit ({n}, {k}) with groups of {GROUP}")
+            raise ValueError(f"q4int {projection} tensors {got} do not fit ({n}, {k}) with groups of {GROUP}")
     return hidden, middle
 
 

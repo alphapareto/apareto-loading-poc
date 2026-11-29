@@ -6,15 +6,15 @@ serves and declares the GPUs it runs on (GPU, supports()); it is chosen from the
 from the checkpoint's name or producer, and bound once at boot.
 
     nvfp4   NVFP4 experts (E2M1 values, FP8 scale per 16 values, FP32 global scale); FlashInfer CUTLASS on SM120
-    int4    int4 experts (asymmetric, bf16 scale and 4-bit zero point per 128 values); Triton kernels, sm_80 and newer
+    q4int    q4int experts (asymmetric, bf16 scale and 4-bit zero point per 128 values); Triton kernels, sm_80 and newer
 """
 from importlib import import_module
 
 from apareto_loader.store import expert_format
 
 # store.EXPERT_FORMATS name -> backend package
-BY_FORMAT = {"compressed-tensors": "nvfp4", "modelopt": "nvfp4", "compressed-tensors-int4": "int4"}
-NAMES = ("nvfp4", "int4")
+BY_FORMAT = {"compressed-tensors": "nvfp4", "modelopt": "nvfp4", "compressed-tensors-int4": "q4int"}
+NAMES = ("nvfp4", "q4int")
 
 
 def by_name(name):

@@ -10,7 +10,7 @@
 # the tag is lcb_<list name>_b<budget>_s<seed>_<UTC time>, with _<profile> after the list name when PROFILE is
 # set. runners/lcb/summarize_subset.py reads them.
 #
-#   PROFILE=code-8gb-int4              the serving profile (config/profiles.json; default code)
+#   PROFILE=code-8gb-q4int              the serving profile (config/profiles.json; default code)
 #   SERVER_ARGS='--gpu-experts 3600'   further options for scripts/serve.py after `--`
 #   CPUS=0-3                           the cores this run's server may use (budget_study.sh splits the machine per GPU)
 set -uo pipefail

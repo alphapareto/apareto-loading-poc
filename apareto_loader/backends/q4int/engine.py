@@ -1,4 +1,4 @@
-"""int4 expert compute on sm_80+: the Triton kernels of kernels.py over the bank (int4_kr_v2 records).
+"""q4int expert compute on sm_80+: the Triton kernels of kernels.py over the bank (int4_kr_v2 records).
 
 No GPU state besides the bank fields: every scale and zero point lives in the record, activations stay bf16.
 run() picks the decode kernels (GEMVs, CUDA-graph safe) for a few token rows and the grouped GEMMs for prefill;
@@ -23,14 +23,14 @@ class Compute(torch.nn.Module):
     def __init__(self, layout, constants, layers, experts, max_tokens, device):
         super().__init__()
         if constants is not None:
-            raise ValueError('int4 experts take no per-layer constants')
+            raise ValueError('q4int experts take no per-layer constants')
         if experts != 256:
-            raise ValueError('the int4 kernels index a 256-entry slot table per layer')
+            raise ValueError('the q4int kernels index a 256-entry slot table per layer')
         g13, rows13, _ = layout['w13']['shape']
         g2, hidden, _ = layout['w2']['shape']
         self.hidden, self.middle = hidden, g2 * kernels.GROUP
         if (g13 * kernels.GROUP, rows13) != (hidden, 2 * self.middle):
-            raise ValueError(f'int4 record shapes disagree: w13 {layout["w13"]["shape"]}, w2 {layout["w2"]["shape"]}')
+            raise ValueError(f'q4int record shapes disagree: w13 {layout["w13"]["shape"]}, w2 {layout["w2"]["shape"]}')
         # per-slot strides in elements of each field's kernel view
         self.w13_words, self.w2_words = g13 * rows13 * 16, g2 * hidden * 16
         self.s13, self.s2 = g13 * rows13, g2 * hidden
@@ -51,7 +51,7 @@ class Compute(torch.nn.Module):
 
     @staticmethod
     def kernel_name():
-        return 'int4 Triton: decode GEMV (gate/up+SiLU, down+sum), prefill grouped GEMM'
+        return 'q4int Triton: decode GEMV (gate/up+SiLU, down+sum), prefill grouped GEMM'
 
     def published(self, fields, layer, local, slots):
         """Nothing to publish: a record carries all its scales."""

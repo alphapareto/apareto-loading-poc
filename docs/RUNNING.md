@@ -217,20 +217,20 @@ Here the `--cpu-experts` option is what makes it usable: without it about 110 ex
 for every token. Of the 175 LiveCodeBench problems, 60 stayed within a 32k context in all three published runs; the benchmark
 as published needs 64k.
 
-### An 8 GB sm_86 card with an int4 checkpoint
+### An 8 GB sm_86 card with a Q4INT checkpoint
 
 Measured on an RTX 3070 Ti (8 GB, 7,840 MiB addressable, PCIe 3.0 x4) with an i5-6400 (4 cores) and 30 GiB of
-DDR4-2133, serving an int4 checkpoint (expert backend `int4`, [INSTALL.md](INSTALL.md#int4-checkpoints-on-other-gpus); the full
+DDR4-2133, serving a Q4INT checkpoint (expert backend `q4int`, [INSTALL.md](INSTALL.md#q4int-checkpoints-on-other-gpus); the full
 account is [Q4INT-RUNNING.md](Q4INT-RUNNING.md)):
 
 ```bash
-export CUDA_DEVICE_ORDER=PCI_BUS_ID APARETO_MODEL=/path/to/int4-checkpoint APARETO_STORES=/path/to/stores
-python3 scripts/serve.py --profile code-8gb-int4 --device 4
+export CUDA_DEVICE_ORDER=PCI_BUS_ID APARETO_MODEL=/path/to/q4int-checkpoint APARETO_STORES=/path/to/stores
+python3 scripts/serve.py --profile code-8gb-q4int --device 4
 ```
 
 The profile keeps the benchmark's 64k context (65,737 tokens, 16-bit KV, 1.4 GB) and budget 3,482, with
 `--gpu-experts 1680 --gpu-margin-bytes 52428800 --activation-reserve-bytes 41000000
---cpu-experts cores=auto:3,absent=cpu,admit=off` and the code profiles' rescue rule. An int4 expert record is
+--cpu-experts cores=auto:3,absent=cpu,admit=off` and the code profiles' rescue rule. A Q4INT expert record is
 1,634,304 bytes.
 
 | | value (measured, 3 boots unless stated) |
@@ -243,7 +243,7 @@ The profile keeps the benchmark's 64k context (65,737 tokens, 16-bit KV, 1.4 GB)
 
 On a 4-core CPU the CPU experts get 3 cores: with all 4, every layer call took about 6 ms whatever the number of
 experts (the expert threads spin and starve the server's own threads); with 3, one expert takes 93 µs, four 278 µs,
-eight 1,077 µs per layer call (`tests/int4/test_cpu_experts.py`).
+eight 1,077 µs per layer call (`tests/q4int/test_cpu_experts.py`).
 
 ### The `--cpu-experts` setting
 
@@ -320,7 +320,7 @@ runs at budget 5,018. [RESULTS.md](RESULTS.md#other-budgets-24-problems) reports
 
 ```bash
 bash runners/lcb/run_subset.sh 3482 42 0          # the 24 problems at budget 3,482, seed 42, GPU 0
-PROFILE=code-8gb-int4 bash runners/lcb/run_subset.sh 3482 42 4     # the same with another profile (here GPU 4)
+PROFILE=code-8gb-q4int bash runners/lcb/run_subset.sh 3482 42 4     # the same with another profile (here GPU 4)
 DEVICES="0 1" bash runners/lcb/budget_study.sh    # six budgets x three seeds over two GPUs: 18 runs
 ~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py ~/.apareto/results/lcb/lcb_flip24_b*
 ```

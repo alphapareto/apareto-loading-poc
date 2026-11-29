@@ -8,7 +8,7 @@ files elsewhere.
 
 | | requirement | why |
 |---|---|---|
-| GPU | for the NVFP4 checkpoint: one NVIDIA SM120 card (compute capability 12.0). The default profile is sized for 16 GB, e.g. RTX 5070 Ti / 5080; for a 12 GB or 8 GB card use `--profile code-12gb` or `--profile code-8gb` ([MEMORY.md](MEMORY.md#a-12-gb-card-simulated)). For an int4 checkpoint: compute capability 8.0 or newer ([below](#int4-checkpoints-on-other-gpus)) | the NVFP4 MoE kernels are built for SM120 only |
+| GPU | for the NVFP4 checkpoint: one NVIDIA SM120 card (compute capability 12.0). The default profile is sized for 16 GB, e.g. RTX 5070 Ti / 5080; for a 12 GB or 8 GB card use `--profile code-12gb` or `--profile code-8gb` ([MEMORY.md](MEMORY.md#a-12-gb-card-simulated)). For a Q4INT checkpoint: compute capability 8.0 or newer ([below](#q4int-checkpoints-on-other-gpus)) | the NVFP4 MoE kernels are built for SM120 only |
 | driver / toolkit | a CUDA 13 driver. A CUDA 13 `nvcc` at `$CUDA_HOME` (default `/usr/local/cuda`) is used when present; otherwise the one the venv's pinned NVIDIA wheels carry | the CPU-expert server and the MoE slot kernel are compiled on first use |
 | CPU | x86-64 with AVX2/FMA/F16C, at least 3 cores per server | the rescue rule's CPU-served experts take 2 cores |
 | host RAM | 27 GiB free per server; a 32 GB machine for one server | the whole expert store pinned (17 GiB), plus paused requests' KV; measured peak 26.6 GiB ([MEMORY.md](MEMORY.md)) |
@@ -30,7 +30,7 @@ The repository holds the code and the R\* bundles (`artifacts/`) only. Everythin
 `scripts/local_env.sh` exports these locations; the scripts source it, and `scripts/serve.py` re-executes itself
 under it.
 
-### int4 checkpoints on other GPUs
+### Q4INT checkpoints on other GPUs
 
 The expert code that depends on the weight format lives in one backend per format
 ([apareto_loader/backends](../apareto_loader/backends)), chosen from the checkpoint's expert tensors:
@@ -38,18 +38,18 @@ The expert code that depends on the weight format lives in one backend per forma
 | backend | checkpoint experts | GPU | GPU expert kernels |
 |---|---|---|---|
 | `nvfp4` | NVFP4 (compressed-tensors or modelopt) | SM120 | patched FlashInfer CUTLASS, FP4 activations |
-| `int4` | int4 pack-quantized (compressed-tensors, asymmetric, groups of 128) | compute capability 8.0+ | Triton, bf16 activations |
+| `q4int` | Q4INT pack-quantized (compressed-tensors, asymmetric, groups of 128) | compute capability 8.0+ | Triton, bf16 activations |
 
-An int4 checkpoint goes through the same steps; give its directory and keep the stores on NVMe:
+A Q4INT checkpoint goes through the same steps; give its directory and keep the stores on NVMe:
 
 ```bash
-bash setup/install.sh --model-dir /path/to/int4-checkpoint --stores-dir /mnt/nvme/apareto/stores
-export APARETO_MODEL=/path/to/int4-checkpoint APARETO_STORES=/mnt/nvme/apareto/stores
-python3 scripts/serve.py --profile code-8gb-int4 --device 0
+bash setup/install.sh --model-dir /path/to/q4int-checkpoint --stores-dir /mnt/nvme/apareto/stores
+export APARETO_MODEL=/path/to/q4int-checkpoint APARETO_STORES=/mnt/nvme/apareto/stores
+python3 scripts/serve.py --profile code-8gb-q4int --device 0
 ```
 
-`code-8gb-int4` is sized on an RTX 3070 Ti (8 GB, i5-6400 with 4 cores): 64k context, 1,680 expert slots, the CPU
-experts on 3 cores ([RUNNING.md](RUNNING.md#an-8-gb-sm86-card-with-an-int4-checkpoint); design choices, memory budget,
+`code-8gb-q4int` is sized on an RTX 3070 Ti (8 GB, i5-6400 with 4 cores): 64k context, 1,680 expert slots, the CPU
+experts on 3 cores ([RUNNING.md](RUNNING.md#an-8-gb-sm_86-card-with-a-q4int-checkpoint); design choices, memory budget,
 verification and results in [Q4INT-RUNNING.md](Q4INT-RUNNING.md)). On a machine with more than
 one GPU model, set `CUDA_DEVICE_ORDER=PCI_BUS_ID` so CUDA's device numbers match `nvidia-smi`'s, which `--device` uses.
 
@@ -83,7 +83,7 @@ Two components are compiled on first use:
 
 - `apareto_loader/backends/nvfp4/moe_slots.py` (NVFP4 only) builds its own FlashInfer CUTLASS MoE module from
   patched copies of three SM120 sources. It indexes resident slots instead of all 256 experts. The stock FlashInfer
-  stays as installed. The int4 backend's Triton kernels compile at the first boot instead.
+  stays as installed. The Q4INT backend's Triton kernels compile at the first boot instead.
 - `apareto_loader/vllm027/cpu_experts.py` builds the CPU-expert server (C++ and CUDA, in `cpu_experts_src/`, with
   the backend's arithmetic from `backends/<name>/cpu_kernels/`), once per backend and GPU architecture.
 

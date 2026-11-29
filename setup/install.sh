@@ -51,11 +51,11 @@ command -v uv >/dev/null || command -v python3.12 >/dev/null || die "need uv (re
 command -v nvidia-smi >/dev/null || die "need an NVIDIA driver (nvidia-smi not found)"
 nvidia-smi --query-gpu=index,name,memory.total,compute_cap --format=csv,noheader | sed 's/^/  gpu /'
 # Which expert backends a GPU runs (apareto_loader/backends): nvfp4 checkpoints need SM120 (compute capability 12.0);
-# int4 checkpoints run on compute capability 8.0 and newer.
+# Q4INT checkpoints run on compute capability 8.0 and newer.
 if nvidia-smi --query-gpu=compute_cap --format=csv,noheader | grep -q '^12\.0'; then
-  echo "  SM120 GPU: serves nvfp4 and int4 checkpoints"
+  echo "  SM120 GPU: serves nvfp4 and Q4INT checkpoints"
 elif nvidia-smi --query-gpu=compute_cap --format=csv,noheader | grep -qE '^(8|9|1[0-9])\.'; then
-  echo "  no SM120 GPU: int4 checkpoints only (pass --model-dir with an int4 checkpoint)"
+  echo "  no SM120 GPU: Q4INT checkpoints only (pass --model-dir with a Q4INT checkpoint)"
 else
   echo "  warning: no GPU of compute capability 8.0 or newer found"
 fi

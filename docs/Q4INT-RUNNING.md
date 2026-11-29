@@ -1,10 +1,15 @@
-# Q4INT: running without NVFP4 (the int4 backend)
+# Q4INT: running without NVFP4 (the q4int backend)
+
+**The R\* bundles are the ones shipped for the NVFP4 checkpoint, used unchanged.** Nothing was made or adjusted for
+the checkpoint served here, a 4-bit integer build of the same model by a different producer. The prediction is read
+from this checkpoint's own activations and applied to its own experts; §5 measures whether the model still solves
+the benchmark on the experts it names.
 
 Q4INT names the 4-bit integer quantized build of the model (compressed-tensors W4A16) and its serving path; in the
-code the backend is `int4` (`apareto_loader/backends/int4`), the profile `code-8gb-int4`.
+code the backend is `q4int` (`apareto_loader/backends/q4int`), the profile `code-8gb-q4int`.
 
 The release is built and measured on SM120 cards with the NVFP4 checkpoint. This page covers serving the same
-system on a GPU without FP4 hardware, with an int4 checkpoint: what stays the same, the design choices that differ
+system on a GPU without FP4 hardware, with a Q4INT checkpoint: what stays the same, the design choices that differ
 and the measurements behind them, the memory budget of an 8 GB card, how it was verified, and the LiveCodeBench
 results. Everything was measured on one machine:
 
@@ -13,7 +18,7 @@ results. Everything was measured on one machine:
 | GPU | RTX 3070 Ti, 8 GB (7,840 MiB addressable), compute capability 8.6, PCIe 3.0 x4 |
 | CPU | Intel i5-6400, 4 cores, AVX2/FMA, no AVX-512 |
 | host RAM | 30 GiB DDR4-2133 |
-| checkpoint | `qda-lab/QDA-Qwen3.6-35B-A3B-W4A16`, revision `04f4e87a`: compressed-tensors pack-quantized int4, asymmetric, groups of 128 (experts and most linear layers; `lm_head`, embeddings, routers and shared experts bf16) |
+| checkpoint | `qda-lab/QDA-Qwen3.6-35B-A3B-W4A16`, revision `04f4e87a`: compressed-tensors pack-quantized Q4INT, asymmetric, groups of 128 (experts and most linear layers; `lm_head`, embeddings, routers and shared experts bf16) |
 | software | stock vLLM 0.27.1 and the pins of `requirements.lock`, as on SM120 |
 
 Labels as everywhere in this repository: **measured** (with the number of boots), **predicted**, **assumed**.
@@ -35,25 +40,25 @@ code never branches on the format. The backend is chosen once at boot from the c
 and against the layer store's transform, and bound: the bank engine calls its methods directly, so the decode CUDA
 graphs capture the backend's kernels.
 
-| | `nvfp4` | `int4` |
+| | `nvfp4` | `q4int` |
 |---|---|---|
-| checkpoint experts | NVFP4: E2M1 values, FP8 scale per 16, FP32 global scale | int4: bf16 scale and 4-bit zero point per 128 |
+| checkpoint experts | NVFP4: E2M1 values, FP8 scale per 16, FP32 global scale | Q4INT: bf16 scale and 4-bit zero point per 128 |
 | GPU | SM120 (FP4 tensor cores) | compute capability 8.0 or newer |
 | GPU expert kernel | patched FlashInfer CUTLASS, FP4 activations | Triton, bf16 activations |
 | CPU expert kernel | AVX2, int8 activations | AVX2, int8 activations |
 | expert record | 1,769,984 B | 1,634,304 B |
 
-### Why an int4 checkpoint
+### Why a Q4INT checkpoint
 
 On a card without FP4 tensor cores, NVFP4 weights would be computed as weight-only anyway (dequantized to bf16 in
-registers, as vLLM's Marlin fallback does); what decides speed is the bytes moved. The int4 build carries 8% fewer
-bytes per expert (1,634,304 vs 1,769,984), so about 8% more experts fit in the same memory, and it was already
-downloaded and checked on this machine. The cost: results are not on the reference's checkpoint (§6).
+registers, as vLLM's Marlin fallback does); what decides speed is the bytes moved. The Q4INT build carries 8% fewer
+bytes per expert (1,634,304 vs 1,769,984), so about 8% more experts fit in the same memory. The cost: results
+are not on the reference's checkpoint (§6).
 
 ### The record layout (`int4_kr_v2`)
 
 The layer store holds every expert in the layout its kernels read, built once by `setup/build_stores.sh`
-(`backends/int4/layout.py`): the checkpoint's own bytes, reordered, nothing requantized.
+(`backends/q4int/layout.py`): the checkpoint's own bytes, reordered, nothing requantized.
 
 - **Group-major:** for each group of 128 inputs, all output rows are contiguous (`w [G, N, 64]` bytes), so a GEMV
   reads one group's activations once and the weights as one stream. Measured on the 3070 Ti (one token's 8 picks,
@@ -65,11 +70,11 @@ The layer store holds every expert in the layout its kernels read, built once by
 - Scales bf16, zero points two rows per byte; the three `weight_shape` tensors are checked at build time and not
   stored.
 
-Checked by `tests/int4/test_store.py`: checkpoint → record → checkpoint byte-exact, the record's dequantized
+Checked by `tests/q4int/test_store.py`: checkpoint → record → checkpoint byte-exact, the record's dequantized
 weights bit-equal to compressed-tensors' own decompression (two independent paths), 2,400 single values against the
 documented formula, and a built store read back over all 40 layers.
 
-### GPU kernels (`backends/int4/kernels.py`)
+### GPU kernels (`backends/q4int/kernels.py`)
 
 One entry point behind the bank engine's `run()`, both paths reading experts through the layer's slot table
 (router id → bank slot):
@@ -83,10 +88,10 @@ One entry point behind the bank engine's `run()`, both paths reading experts thr
   `moe_align_block_size`, then grouped GEMMs over dequantized tiles with `tl.dot`. Measured: 5.45 ms per layer per
   1,024 tokens.
 - Arithmetic A16: bf16 activations, fp32 sums, weights `(q − z) × s` as compressed-tensors forms them. Against a
-  float64 reference: 2.5e-3 to 4.4e-3 of the largest output (`tests/int4/test_kernels.py`).
+  float64 reference: 2.5e-3 to 4.4e-3 of the largest output (`tests/q4int/test_kernels.py`).
 - vLLM's own placeholder expert layer is built with its Marlin backend (`VLLM_MOE_BACKEND`); it computes nothing.
 
-### CPU experts (`backends/int4/cpu_kernels/`)
+### CPU experts (`backends/q4int/cpu_kernels/`)
 
 Keep-set experts that are not in GPU memory, and most rescued picks, are computed on the CPU while the GPU runs the
 layer's other experts, by the release's CPU-expert server (`vllm027/cpu_experts.py`), with the backend's arithmetic:
@@ -97,7 +102,7 @@ layer's other experts, by the release's CPU-expert server (`vllm027/cpu_experts.
 - the GPU fallback after a timeout reads the record over PCIe in fp32.
 
 Against float64: the CPU kernel 1.8e-2 of the largest output (int8 activations), the fallback 3.0e-3 to 4.7e-3
-(`tests/int4/test_cpu_experts.py`). Measured with 3 cores: 93 µs for one expert per layer call, 278 µs for four,
+(`tests/q4int/test_cpu_experts.py`). Measured with 3 cores: 93 µs for one expert per layer call, 278 µs for four,
 1,077 µs for eight. With all 4 cores every call took about 6 ms, whatever the number of experts: the server's
 threads spin, and the process's own GPU-feeding thread lost its core. On a 4-core CPU the CPU experts therefore get
 3 cores (`cores=auto:3`).
@@ -110,7 +115,7 @@ system CUDA 13 toolkit, the compiler that `requirements.lock` already installs i
 
 ## 3. Memory budget of an 8 GB card at 64k context
 
-Profile `code-8gb-int4` (`config/profiles.json`). The context is the reference's, 65,737 tokens; about half of the
+Profile `code-8gb-q4int` (`config/profiles.json`). The context is the reference's, 65,737 tokens; about half of the
 flip24 requests think past 60,000 tokens, so a 32k context would cut them off.
 
 ```
@@ -140,7 +145,7 @@ length; full attention holds 544 tokens per block in bf16. So the KV bytes are (
 layers only (the DeltaNet state stays bf16, its errors would accumulate) would hold 1,088 tokens per block: 713 MB at
 65,737 tokens, about 409 more bank slots (predicted, not measured; on sm_86 it also changes vLLM's attention backend).
 
-Host RAM: the host tier pins the whole int4 store (15.6 GiB); the server's peak was 21.4 GB.
+Host RAM: the host tier pins the whole Q4INT store (15.6 GiB); the server's peak was 21.4 GB.
 
 ## 4. Verification
 
@@ -148,11 +153,11 @@ All on this machine, before the benchmark ran (**measured**):
 
 | gate | result |
 |---|---|
-| `tests/int4/test_store.py` | round trip byte-exact; weights bit-equal to compressed-tensors (9 experts, two paths); 2,400 values; 3 experts × 40 layers read back from the built store |
-| `tests/int4/test_kernels.py` | decode T = 1, 2, 3, 8 (bank, host records, absent, dropped picks) and prefill T = 17 to 1,024 within 4.4e-3 of float64; CUDA-graph replay equal to eager |
-| `tests/int4/test_cpu_experts.py` | CPU kernel 1.8e-2, served protocol 1.25e-2 to 1.47e-2, GPU fallback ≤ 4.7e-3 |
+| `tests/q4int/test_store.py` | round trip byte-exact; weights bit-equal to compressed-tensors (9 experts, two paths); 2,400 values; 3 experts × 40 layers read back from the built store |
+| `tests/q4int/test_kernels.py` | decode T = 1, 2, 3, 8 (bank, host records, absent, dropped picks) and prefill T = 17 to 1,024 within 4.4e-3 of float64; CUDA-graph replay equal to eager |
+| `tests/q4int/test_cpu_experts.py` | CPU kernel 1.8e-2, served protocol 1.25e-2 to 1.47e-2, GPU fallback ≤ 4.7e-3 |
 | `tests/check_rescue_log.py` (2 boots) | think agreement 0.99975 and 0.99981 with the rule (pass ≥ 0.999); no illegal rescue |
-| `tests/smoke_server.py --profile code-8gb-int4` | all checks pass: refusals, serving, boot record, think selection at the budget with the reference's quota, refreshes |
+| `tests/smoke_server.py --profile code-8gb-q4int` | all checks pass: refusals, serving, boot record, think selection at the budget with the reference's quota, refreshes |
 | memory, 3 boots | 53.1, 53.1 and 63.1 MiB free at the peak |
 
 The NVFP4 code was moved into `backends/nvfp4` without arithmetic changes and checked on this machine against the
@@ -167,8 +172,8 @@ The 24 problems of `runners/lcb/flip24.json` ([RESULTS.md](RESULTS.md#other-budg
 (34%), seeds 42, 1234 and 4158, one fresh boot each, lighteval's task and Red Hat's sampling unchanged:
 
 ```bash
-PROFILE=code-8gb-int4 bash runners/lcb/run_subset.sh 3482 42 <device>
-~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py ~/.apareto/results/lcb/lcb_flip24_code-8gb-int4_b*
+PROFILE=code-8gb-q4int bash runners/lcb/run_subset.sh 3482 42 <device>
+~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py ~/.apareto/results/lcb/lcb_flip24_code-8gb-q4int_b*
 ```
 
 | seed | solved / 24 | trained (13) | held out (11) | router picks computed | rescued |
@@ -188,13 +193,14 @@ the answer phase 50.8 tokens/s; no server error.
 
 | | here | reference |
 |---|---|---|
-| checkpoint | int4 W4A16 | NVFP4 |
+| checkpoint | Q4INT W4A16 | NVFP4 |
 | keep-set on the GPU | 1,680 of 3,482; the rest and most rescues on the CPU | all (5,256 slots) |
 | arithmetic | GPU bf16 activations, CPU int8 | GPU FP4 activations, CPU int8 for rescues |
 | requests at once | 1 | up to 3 |
 | GPU margin | 50 MiB | 200 MiB |
 
-Budget, quota, R\* bundles, rescue rule, midrun, ladder, context, sampling and scoring are the same. A difference in
+Budget, quota, R\* bundles, rescue rule, midrun, ladder, context, sampling and scoring are the same; the bundles
+are byte for byte those of the NVFP4 runs (`tests/check_bundles.py`). A difference in
 problems solved can therefore come from the checkpoint as well as from the run-to-run spread, which on these 24
 problems is larger than any budget effect measured on SM120 (RESULTS.md).
 

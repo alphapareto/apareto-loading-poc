@@ -163,7 +163,7 @@ Quality, speed and memory are reported in [docs/RESULTS.md](docs/RESULTS.md). Ea
 - [docs/RUNNING.md](docs/RUNNING.md): the server and its parameters, the benchmark runner, and the outputs
 - [docs/RESULTS.md](docs/RESULTS.md): what is measured, how, and the numbers
 - [docs/LIMITS.md](docs/LIMITS.md): what this PoC does not do
-- [docs/Q4INT-RUNNING.md](docs/Q4INT-RUNNING.md): running without NVFP4, on an int4 checkpoint and a GPU of compute capability 8.0+ (measured on an 8 GB RTX 3070 Ti): design choices, memory, verification, results
+- [docs/Q4INT-RUNNING.md](docs/Q4INT-RUNNING.md): running without NVFP4, on a Q4INT checkpoint and a GPU of compute capability 8.0+ (measured on an 8 GB RTX 3070 Ti): design choices, memory, verification, results
 - [AGENTS.md](AGENTS.md): rules for working on the code
 
 ## License

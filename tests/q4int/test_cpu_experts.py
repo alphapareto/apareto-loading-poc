@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Gate: the int4 backend's CPU-served experts (vllm027/cpu_experts.py with backends/int4/cpu_kernels).
+"""Gate: the q4int backend's CPU-served experts (vllm027/cpu_experts.py with backends/q4int/cpu_kernels).
 
-    python3 tests/int4/test_cpu_experts.py [--stores DIR] [--cores 0-3]
+    python3 tests/q4int/test_cpu_experts.py [--stores DIR] [--cores 0-3]
 
 On real records from the built layer store, copied into pinned host memory as the host tier holds them:
   expert     the CPU kernel (int8 activations per group of 128) for one token row, against float64
   served     ring -> CPU server -> finish for T = 1, 3, 8 token rows, every pick absent from the bank (all on the CPU)
   fallback   the same with a zero timeout: the GPU computes the pairs zero-copy from their host records
 The reference: the record's weights (layout.dequant_fields, bit-equal to compressed-tensors' decompression,
-tests/int4/test_store.py), silu(gate x) * up x, down, the routing-weighted sum, in float64. Pass: max |error| <=
+tests/q4int/test_store.py), silu(gate x) * up x, down, the routing-weighted sum, in float64. Pass: max |error| <=
 TOL x max |reference| per case (the CPU path's int8 activations: 3e-2; the fallback's fp32 activations: 1e-2).
 Timings (served, per layer call) are printed for information, for 1 to 8 CPU experts and each core count.
 """
@@ -23,8 +23,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from apareto_loader import paths
-from apareto_loader.backends import int4
-from apareto_loader.backends.int4 import layout as L
+from apareto_loader.backends import q4int
+from apareto_loader.backends.q4int import layout as L
 from apareto_loader.layer_store import LayerStore
 from apareto_loader.vllm027 import cpu_experts as cx
 
@@ -47,7 +47,7 @@ def main():
     rng = np.random.default_rng(args.seed)
     torch.manual_seed(args.seed)
     dev = torch.device('cuda')
-    store = LayerStore(args.stores / 'layer_store' / 'experts.apkl', transform=int4.TRANSFORM)
+    store = LayerStore(args.stores / 'layer_store' / 'experts.apkl', transform=q4int.TRANSFORM)
     layout, stride = store.layout, store.stride
     layers = [int(x) for x in args.layers.split(',')]
     host = torch.empty(len(layers) * 256 * stride, dtype=torch.uint8).pin_memory()
@@ -55,8 +55,8 @@ def main():
         store.read_into(layer, 0, 256, host.numpy()[i * 256 * stride:(i + 1) * 256 * stride])
     store.close()
     base = host.data_ptr()
-    offsets = [layout[n]['offset'] for n in int4.CPU_OFFSET_FIELDS]
-    m = cx.module(int4)
+    offsets = [layout[n]['offset'] for n in q4int.CPU_OFFSET_FIELDS]
+    m = cx.module(q4int)
     H = layout['w2']['shape'][1]
     cache = {}
 

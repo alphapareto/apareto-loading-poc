@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Gate: the int4 backend's kernel-ready expert record, against the checkpoint and compressed-tensors.
+"""Gate: the q4int backend's kernel-ready expert record, against the checkpoint and compressed-tensors.
 
-    python3 tests/int4/test_store.py [--model DIR] [--layer-store experts.apkl --header expert_store_header.json]
+    python3 tests/q4int/test_store.py [--model DIR] [--layer-store experts.apkl --header expert_store_header.json]
 
 Checks (CPU only; each prints PASS/FAIL, exit 1 on any failure):
   round_trip   checkpoint -> kernel-ready record -> checkpoint, every tensor byte-exact, on experts of layers 0, 20, 39
@@ -10,9 +10,9 @@ Checks (CPU only; each prints PASS/FAIL, exit 1 on any failure):
                (layout.dequant_record) and from the record's fields alone (layout.dequant_fields, the kernels' view)
   positions    single (row, input) values read from the record bytes by the documented layout formula equal the
                checkpoint's nibbles, zero points and scales (a transform and inverse wrong in the same way fail here)
-  formats      the NVFP4 suffix sets still resolve to NVFP4; an int4 record whose weight_shape disagrees is refused
+  formats      the NVFP4 suffix sets still resolve to NVFP4; an q4int record whose weight_shape disagrees is refused
   layer_store  (with --layer-store) records read back from the built store (checksums verified on read) invert to the
-               checkpoint's bytes, 3 experts in every one of the 40 layers, and the store's transform is int4's
+               checkpoint's bytes, 3 experts in every one of the 40 layers, and the store's transform is q4int's
 """
 import argparse
 import json
@@ -24,7 +24,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from apareto_loader import backends, paths
-from apareto_loader.backends.int4 import layout as int4
+from apareto_loader.backends.q4int import layout as q4int
 from apareto_loader.layer_store import LayerStore, check_source_header, inverse_record, record_layout, transform_for
 from apareto_loader.store import Checkpoint, Ranking, expert_format
 
@@ -81,11 +81,11 @@ def main():
         schema = checkpoint.schema
         fmt, names = expert_format(schema)
         print(f'checkpoint {args.model}: expert format {fmt}, {checkpoint.seat_bytes} bytes per expert')
-        if backends.for_schema(schema).NAME != 'int4':
-            check('checkpoint has int4 experts', False, fmt)
+        if backends.for_schema(schema).NAME != 'q4int':
+            check('checkpoint has q4int experts', False, fmt)
             return 1
         layout, record_bytes = record_layout(schema)
-        hidden, middle = int4.geometry(schema, names)
+        hidden, middle = q4int.geometry(schema, names)
         samples = [(layer, int(e)) for layer in (0, 20, 39)
                    for e in sorted({0, ranking.experts - 1, *rng.choice(ranking.experts, 4, replace=False).tolist()})]
 
@@ -94,9 +94,9 @@ def main():
         records = {}
         for layer, expert in samples:
             tensors = record_of(checkpoint, layer, expert)
-            fields = int4.kernel_ready([tensors], schema)
+            fields = q4int.kernel_ready([tensors], schema)
             record = records[(layer, expert)] = kernel_record(fields, layout, record_bytes)
-            back = int4.checkpoint_fields(record, layout, schema)
+            back = q4int.checkpoint_fields(record, layout, schema)
             bad += [(layer, expert, k) for k in tensors if back.get(k) != tensors[k]]
             if set(back) != set(tensors):
                 bad.append((layer, expert, 'tensor set'))
@@ -112,8 +112,8 @@ def main():
         mismatches = []
         for layer, expert in samples[::2]:
             tensors = record_of(checkpoint, layer, expert)
-            gate_up, down = int4.dequant_record(records[(layer, expert)], layout, schema)
-            gate_f, up_f, down_f = int4.dequant_fields(records[(layer, expert)], layout)
+            gate_up, down = q4int.dequant_record(records[(layer, expert)], layout, schema)
+            gate_f, up_f, down_f = q4int.dequant_fields(records[(layer, expert)], layout)
             ref = {p: library_weight(tensors, p, names, schema, scheme) for p in ('gate_proj', 'up_proj', 'down_proj')}
             for name, mine, theirs in (('gate', gate_up[:middle], ref['gate_proj']), ('up', gate_up[middle:], ref['up_proj']),
                                        ('down', down, ref['down_proj']), ('gate fields', gate_f, ref['gate_proj']),
@@ -165,11 +165,11 @@ def main():
                     for s in ('weight', 'weight_scale', 'weight_scale_2', 'input_scale')}
         check('nvfp4 compressed-tensors', expert_format(nvfp4_ct)[0] == 'compressed-tensors' and backends.for_schema(nvfp4_ct).NAME == 'nvfp4')
         check('nvfp4 modelopt', expert_format(nvfp4_mo)[0] == 'modelopt' and backends.for_schema(nvfp4_mo).NAME == 'nvfp4')
-        check('int4 transform', transform_for(schema) == int4.TRANSFORM)
+        check('q4int transform', transform_for(schema) == q4int.TRANSFORM)
         tensors = record_of(checkpoint, 0, 0)
         tensors[f'down_proj.{names["shape"]}'] = np.array([hidden, middle + 1], dtype='<i8').tobytes()
         try:
-            int4.kernel_ready([tensors], schema)
+            q4int.kernel_ready([tensors], schema)
             check('wrong weight_shape refused', False, 'accepted')
         except ValueError as error:
             check('wrong weight_shape refused', True, str(error)[:80])
@@ -180,7 +180,7 @@ def main():
             store = LayerStore(args.layer_store, ranking, source['header_sha256'] if source else None,
                                transform=transform_for(schema))
             try:
-                check('store transform', store.transform == int4.TRANSFORM, store.transform)
+                check('store transform', store.transform == q4int.TRANSFORM, store.transform)
                 check('store layout', store.layout == layout and store.header['record_bytes'] == record_bytes)
                 bad = []
                 buffer = np.empty(store.stride, dtype=np.uint8)

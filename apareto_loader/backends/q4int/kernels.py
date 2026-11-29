@@ -1,4 +1,4 @@
-"""Triton kernels for int4 experts (int4_kr_v2 records, layout.py) over the bank: A16 (bf16 activations, fp32 sums).
+"""Triton kernels for q4int experts (int4_kr_v2 records, layout.py) over the bank: A16 (bf16 activations, fp32 sums).
 
 Every kernel reads an expert through the layer's slot table (router id -> bank slot, -1 absent). An absent expert
 is read from its record in pinned host memory when the host table gives its address (paged decode), else it

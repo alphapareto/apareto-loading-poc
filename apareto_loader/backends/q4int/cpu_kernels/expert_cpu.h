@@ -1,5 +1,5 @@
-// int4 arithmetic of the CPU-served experts (host side), included by vllm027/cpu_experts_src/cpu_experts.cpp.
-// Interface: see backends/nvfp4/cpu_kernels/expert_cpu.h. Records: int4_kr_v2 (backends/int4/layout.py).
+// q4int arithmetic of the CPU-served experts (host side), included by vllm027/cpu_experts_src/cpu_experts.cpp.
+// Interface: see backends/nvfp4/cpu_kernels/expert_cpu.h. Records: int4_kr_v2 (backends/q4int/layout.py).
 //
 // Integer dot as ggml's / Strata's Q8_0 x 4-bit kernels (MIT License), adapted to this format: the activation is
 // quantized to int8 per group of 128 inputs (one float scale d_g per group); a weight row's raw nibbles (0..15,
@@ -23,7 +23,7 @@ using cpux::MIDDLE;
 using cpux::Offsets;
 using cpux::TMAX;
 
-// Offsets.f[]: w13, s13, z13, w2, s2, z2 (backends/int4 CPU_OFFSET_FIELDS)
+// Offsets.f[]: w13, s13, z13, w2, s2, z2 (backends/q4int CPU_OFFSET_FIELDS)
 enum { W13 = 0, S13, Z13, W2, S2, Z2 };
 constexpr int ROW_BLOCK = 64;
 constexpr int GROUP = 128;
