@@ -1,11 +1,7 @@
 // NVFP4 arithmetic of the CPU path's GPU fallback (timed-out pairs computed zero-copy from their host records),
 // included by vllm027/cpu_experts_src/cpu_experts_kernels.cu.
 //
-// Interface (every backend's expert_gpu.cuh provides it; one warp per output row, `lane` 0..31):
-//   fb_gate_up(R, off, which, row, x, lane)   this lane's share of row `row` of gate (which 0) or up (which 1) . x
-//   fb_gate_up_finish(R, off, a)              the warp's sum a -> the row's value
-//   fb_down(R, off, row, f, lane)             this lane's share of down row `row` . f
-//   fb_down_finish(R, off, a)                 the warp's sum a (already times the routing weight) -> the value added
+// Interface: apareto_loader/vllm027/cpu_experts_src/expert_backend.h.
 #pragma once
 #include <cuda_fp8.h>
 #include <cstdint>

@@ -1,10 +1,9 @@
 """q4int experts (compressed-tensors pack-quantized: asymmetric, bf16 scale and 4-bit zero point per 128 inputs) on
 sm_80 and newer: Triton kernels with bf16 activations (W4A16) on the GPU, an AVX2 kernel with int8 activations for
 CPU-served experts. Interface: apareto_loader/backends/base.py."""
-from .engine import Compute
-from .layout import FIELDS, TRANSFORM, checkpoint_fields, dequant_host_record, field_shapes, kernel_ready
+from .format import NAME, TRANSFORM
+from .layout import FIELDS, checkpoint_fields, dequant_host_record, field_shapes, kernel_ready
 
-NAME = "q4int"
 GPU = "compute capability 8.0 or newer (Ampere and later): Triton kernels"
 # vLLM builds its own q4int MoE kernel for the placeholder layer; Marlin is what it selects on sm_80+ by itself.
 VLLM_MOE_BACKEND = "marlin"
@@ -23,3 +22,11 @@ def prebuild():
 def layer_constants(checkpoint, ranking):
     """No per-layer constants: activations stay bf16, and every scale lives in the record."""
     return None
+
+
+def __getattr__(name):
+    # The Compute and its dependencies load when the server binds the backend, not when its layout is read.
+    if name == "Compute":
+        from .engine import Compute
+        return Compute
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

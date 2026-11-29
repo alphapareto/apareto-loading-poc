@@ -2,11 +2,10 @@
 AVX2 kernel with int8 activations for CPU-served experts. Interface: apareto_loader/backends/base.py."""
 import numpy as np
 
-from apareto_loader.store import expert_format
-from .engine import Compute
-from .layout import FIELDS, TRANSFORM, checkpoint_fields, dequant_host_record, field_shapes, kernel_ready
+from . import format
+from .format import NAME, TRANSFORM
+from .layout import FIELDS, checkpoint_fields, dequant_host_record, field_shapes, kernel_ready
 
-NAME = "nvfp4"
 GPU = "SM120 (compute capability 12.0): the MoE kernel is FlashInfer's SM120 CUTLASS module"
 VLLM_MOE_BACKEND = "flashinfer_cutlass"
 HOST_FIELDS = ("w13", "s13", "w2", "s2")
@@ -25,7 +24,7 @@ def prebuild():
 
 def layer_constants(checkpoint, ranking):
     """[layers, 2]: per layer the smallest input-global scale of gate/up and of down (the FP4 activation scales)."""
-    input_suffix = expert_format(checkpoint.schema)[1]['input_scale']
+    input_suffix = format.names(checkpoint.schema)[1]['input_scale']
     constants = []
     for layer in range(ranking.layers):
         scales = {projection: np.array([np.frombuffer(checkpoint.read_tensor(layer, expert,
@@ -34,3 +33,11 @@ def layer_constants(checkpoint, ranking):
         constants.append([float(min(scales['gate_proj'].min(), scales['up_proj'].min())),
                           float(scales['down_proj'].min())])
     return constants
+
+
+def __getattr__(name):
+    # The Compute and its dependencies load when the server binds the backend, not when its layout is read.
+    if name == "Compute":
+        from .engine import Compute
+        return Compute
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

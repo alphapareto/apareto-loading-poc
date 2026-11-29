@@ -1,5 +1,5 @@
 // q4int arithmetic of the CPU-served experts (host side), included by vllm027/cpu_experts_src/cpu_experts.cpp.
-// Interface: see backends/nvfp4/cpu_kernels/expert_cpu.h. Records: int4_kr_v2 (backends/q4int/layout.py).
+// Interface: apareto_loader/vllm027/cpu_experts_src/expert_backend.h. Records: int4_kr_v2 (backends/q4int/layout.py).
 //
 // Integer dot as ggml's / Strata's Q8_0 x 4-bit kernels (MIT License), adapted to this format: the activation is
 // quantized to int8 per group of 128 inputs (one float scale d_g per group); a weight row's raw nibbles (0..15,

@@ -1,5 +1,6 @@
 // q4int arithmetic of the CPU path's GPU fallback (timed-out pairs computed zero-copy from their host records),
-// included by vllm027/cpu_experts_src/cpu_experts_kernels.cu. Interface: see backends/nvfp4/cpu_kernels/expert_gpu.cuh.
+// included by vllm027/cpu_experts_src/cpu_experts_kernels.cu. Interface:
+// apareto_loader/vllm027/cpu_experts_src/expert_backend.h.
 // Records: int4_kr_v2 (backends/q4int/layout.py); weights (q - z) * s in fp32, activations fp32.
 #pragma once
 #include <cstdint>

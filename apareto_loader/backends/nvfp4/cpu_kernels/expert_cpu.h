@@ -5,14 +5,7 @@
 // store's records in place: w13 = [up; gate] packed E2M1 with adjacent elements in one byte, block scales swizzled into
 // 128x4 tiles, per-tensor global scales divided out.
 //
-// Interface (every backend's expert_cpu.h provides it; Offsets.f[] follows the backend's CPU_OFFSET_FIELDS):
-//   ROW_BLOCK                      rows per work item of gate_up / down
-//   XH, XM                         an activation quantized for HIDDEN (gate/up input) and MIDDLE (down input) values
-//   init()                         tables, once
-//   quant_hidden(x, XH&), quant_middle(f, XM&)
-//   gate_up(R, off, row0, n, ntok, q, g, u)   gate and up rows [row0, row0 + n) of record R for ntok activations;
-//                                             g, u: [ntok][ROW_BLOCK] floats
-//   down(R, off, row0, n, ntok, q, v)         down rows [row0, row0 + n) for ntok activations; v: [ntok][ROW_BLOCK]
+// Interface: apareto_loader/vllm027/cpu_experts_src/expert_backend.h.
 #pragma once
 #include <immintrin.h>
 #include <cmath>

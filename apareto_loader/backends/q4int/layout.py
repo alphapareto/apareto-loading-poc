@@ -21,26 +21,19 @@ weight_shape tensors are checked at build time and not stored.
 """
 import numpy as np
 
-from apareto_loader.store import expert_format
+from . import format
+from .format import GROUP, TRANSFORM, names as expert_format
 
-TRANSFORM = "int4_kr_v2: group-major [G,N,64]; w13 [gate,up]; nibbles j|j+16 per 16-byte block; zero points 2 rows/byte"
-GROUP = 128
 # name, dtype, element bytes
 FIELDS = (("w13", "uint8", 1), ("w2", "uint8", 1), ("s13", "bfloat16", 2), ("s2", "bfloat16", 2),
           ("z13", "uint8", 1), ("z2", "uint8", 1))
 
 
 def geometry(schema, names):
-    """(hidden H, middle M) from the checkpoint schema; checks every projection's tensors agree with it."""
-    middle, words = schema[f"gate_proj.{names['packed']}"]["shape"]
-    hidden = words * 8
-    want = {"gate_proj": (middle, hidden), "up_proj": (middle, hidden), "down_proj": (hidden, middle)}
-    for projection, (n, k) in want.items():
-        got = {role: schema[f"{projection}.{names[role]}"]["shape"] for role in ("packed", "block_scale", "zero_point")}
-        if (got["packed"] != [n, k // 8] or got["block_scale"] != [n, k // GROUP]
-                or got["zero_point"] != [n // 8, k // GROUP] or k % GROUP or n % 8):
-            raise ValueError(f"q4int {projection} tensors {got} do not fit ({n}, {k}) with groups of {GROUP}")
-    return hidden, middle
+    """(hidden H, middle M) from the checkpoint schema, after checking every projection's tensors (names, dtypes,
+    shapes) are the ones this arithmetic reads."""
+    format.validate(schema, names)
+    return format.geometry(schema, names)
 
 
 def field_shapes(schema):

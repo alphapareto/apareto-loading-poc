@@ -24,6 +24,9 @@
 #include <vector>
 #include "cpu_experts.h"
 #include "expert_cpu.h"
+#include "expert_backend.h"
+
+CPUX_CHECK_EXPERT_BACKEND();
 
 namespace cpux {
 

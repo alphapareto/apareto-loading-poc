@@ -163,8 +163,8 @@ def main():
                     for s in ('weight_packed', 'weight_scale', 'weight_global_scale', 'input_global_scale')}
         nvfp4_mo = {f'{p}.{s}': {} for p in ('gate_proj', 'up_proj', 'down_proj')
                     for s in ('weight', 'weight_scale', 'weight_scale_2', 'input_scale')}
-        check('nvfp4 compressed-tensors', expert_format(nvfp4_ct)[0] == 'compressed-tensors' and backends.for_schema(nvfp4_ct).NAME == 'nvfp4')
-        check('nvfp4 modelopt', expert_format(nvfp4_mo)[0] == 'modelopt' and backends.for_schema(nvfp4_mo).NAME == 'nvfp4')
+        check('nvfp4 compressed-tensors', expert_format(nvfp4_ct)[0] == 'compressed-tensors' and backends.describe(nvfp4_ct)[0].NAME == 'nvfp4')
+        check('nvfp4 modelopt', expert_format(nvfp4_mo)[0] == 'modelopt' and backends.describe(nvfp4_mo)[0].NAME == 'nvfp4')
         check('q4int transform', transform_for(schema) == q4int.TRANSFORM)
         tensors = record_of(checkpoint, 0, 0)
         tensors[f'down_proj.{names["shape"]}'] = np.array([hidden, middle + 1], dtype='<i8').tobytes()

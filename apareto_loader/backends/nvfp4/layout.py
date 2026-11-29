@@ -6,9 +6,8 @@ w13; compressed-tensors' weight_global_scale divides, modelopt's weight_scale_2 
 """
 import numpy as np
 
-from apareto_loader.store import expert_format
+from .format import TRANSFORM, names as expert_format
 
-TRANSFORM = "flashinfer_cutlass_nvfp4_v1: w13 [up,gate]; block scales swizzle 128x4; global13 = gate global"
 # Kernel-ready fields in record order: name, dtype, element bytes.
 FIELDS = (("w13", "uint8", 1), ("w2", "uint8", 1), ("s13", "float8_e4m3fn", 1),
           ("s2", "float8_e4m3fn", 1), ("global13", "float32", 4), ("global2", "float32", 4))

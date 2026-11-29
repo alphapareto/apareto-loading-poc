@@ -30,7 +30,7 @@ FIELD_ALIGN = 256
 
 def transform_for(schema):
     """The layer-store transform a checkpoint with this expert schema is served with (its backend's)."""
-    return backends.for_schema(schema).TRANSFORM
+    return backends.validate(schema).TRANSFORM
 
 
 def record_layout(schema):

@@ -28,37 +28,13 @@ MAX_HEADER_BYTES = 64 << 20
 EXPERT_RE = re.compile(r"^model\.(?:language_model\.)?layers\.(\d+)\.mlp\.experts\.(\d+)\.(.+)$")
 TEXT_EXPERT_RE = re.compile(r"^model\.(?:language_model\.)?layers\.\d+\.mlp\.experts\.")
 PROJECTIONS = ("gate_proj", "up_proj", "down_proj")
-# The two NVFP4 builds of this model carry byte-identical expert payloads under different suffixes
-# (verified: seat payload 1,769,496 bytes and stride 1,773,568 on both). Detection is on the suffix
-# set the checkpoint actually has, never on config.json's quant_method, so a store header alone is
-# enough to name its own fields.
-EXPERT_FORMATS = {
-    "compressed-tensors": {"packed": "weight_packed", "block_scale": "weight_scale",
-                           "global_scale": "weight_global_scale", "input_scale": "input_global_scale"},
-    "modelopt": {"packed": "weight", "block_scale": "weight_scale",
-                 "global_scale": "weight_scale_2", "input_scale": "input_scale"},
-    # q4int (compressed-tensors "pack-quantized", asymmetric, groups of 128 along the input): eight 4-bit values per
-    # int32 word, a bf16 scale and a 4-bit zero point per (row, group). No activation scale.
-    "compressed-tensors-int4": {"packed": "weight_packed", "block_scale": "weight_scale",
-                                 "zero_point": "weight_zero_point", "shape": "weight_shape"},
-}
-
-
-# How the per-tensor global scale enters dequantization. Measured on seats (0,0) and
-# (20,100): modelopt's weight_scale_2 MULTIPLIES where compressed-tensors' weight_global_scale
-# DIVIDES, and the two are near-reciprocals (31104 vs 3.215e-05). Getting this backwards does not
-# crash -- it produces weights 9 orders of magnitude too large that still correlate 0.9998 with the
-# truth, so it must never be inferred.
-EXPERT_SCALE_CONVENTION = {"compressed-tensors": "divide", "modelopt": "multiply"}
 
 
 def expert_format(schema):
-    """Name the per-expert tensor suffixes this checkpoint or store header uses."""
-    suffixes = {name.split(".", 1)[1] for name in schema if "." in name}
-    matched = [name for name, fields in EXPERT_FORMATS.items() if set(fields.values()) <= suffixes]
-    if len(matched) != 1:
-        raise ValueError(f"Expert tensor layout matched {matched or 'nothing'}: {sorted(suffixes)}")
-    return matched[0], dict(EXPERT_FORMATS[matched[0]])
+    """(format name, {role: tensor suffix}) of this checkpoint or store header, as its expert backend names them
+    (apareto_loader/backends: the formats, their dtypes and their arithmetic live there, not here)."""
+    from . import backends
+    return backends.expert_format(schema)
 
 
 def expert_field(schema, projection, role):

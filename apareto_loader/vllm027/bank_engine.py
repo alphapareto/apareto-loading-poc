@@ -44,6 +44,7 @@ import time
 import numpy as np
 import torch
 
+from apareto_loader.backends import base as backend_interface
 from apareto_loader.bank import ExpertBank
 from .host_tier import _device_ids
 
@@ -134,14 +135,13 @@ class BankEngine(torch.nn.Module):
         super().__init__()
         self.layers, self.experts, self.capacity, self.rows = layers, experts, capacity, rows
         self.backend = backend
-        self.compute = backend.Compute(layout, constants, layers, experts, max_tokens, device)
-        dtypes = {'uint8': torch.uint8, 'float8_e4m3fn': torch.float8_e4m3fn, 'float32': torch.float32,
-                  'bfloat16': torch.bfloat16}
+        backend_interface.check_layout(backend, layout)
+        self.compute = backend_interface.compute_class(backend)(layout, constants, layers, experts, max_tokens, device)
         self.fields = {}
         for name, field in layout.items():
             total = capacity + extra_slots
             shape = (total, *field['shape']) if field['shape'] else (total,)
-            tensor = torch.zeros(shape, dtype=dtypes[field['dtype']], device=device)
+            tensor = torch.zeros(shape, dtype=backend_interface.torch_dtype(field['dtype']), device=device)
             self.compute.fill_placeholder(name, tensor)
             self.register_buffer(f'bank_{name}', tensor)
             self.fields[name] = tensor

@@ -6,35 +6,66 @@ serves and declares the GPUs it runs on (GPU, supports()); it is chosen from the
 from the checkpoint's name or producer, and bound once at boot.
 
     nvfp4   NVFP4 experts (E2M1 values, FP8 scale per 16 values, FP32 global scale); FlashInfer CUTLASS on SM120
-    q4int    q4int experts (asymmetric, bf16 scale and 4-bit zero point per 128 values); Triton kernels, sm_80 and newer
+    q4int   Q4INT experts (asymmetric, bf16 scale and 4-bit zero point per 128 values); Triton kernels, sm_80 and newer
+
+Which backend reads a checkpoint, and which wrote a layer store, is decided from the backends' descriptors
+(backends/<name>/format.py: tensor suffixes, dtypes and shapes, the transform name). Only the chosen backend's
+package is imported, and its Compute (the kernels and their dependencies) only when the server binds it.
 """
 from importlib import import_module
 
-from apareto_loader.store import expert_format
+from . import base
 
-# store.EXPERT_FORMATS name -> backend package
-BY_FORMAT = {"compressed-tensors": "nvfp4", "modelopt": "nvfp4", "compressed-tensors-int4": "q4int"}
 NAMES = ("nvfp4", "q4int")
 
 
-def by_name(name):
+def descriptor(name):
+    """The backend's format descriptor; does not import the backend's record transform or kernels."""
     if name not in NAMES:
         raise ValueError(f"Unknown expert backend {name!r}; known: {', '.join(NAMES)}")
-    from .base import check
-    return check(import_module(f"{__name__}.{name}"))
+    return base.check_descriptor(import_module(f"{__name__}.{name}.format"), name)
+
+
+def describe(schema):
+    """(descriptor, format name, {role: tensor suffix}) for a checkpoint's (or store header's) expert tensor schema."""
+    matched = []
+    for name in NAMES:
+        found = base.match_format(descriptor(name).FORMATS, schema)
+        if found:
+            matched.append((descriptor(name), *found))
+    if len(matched) != 1:
+        suffixes = sorted({name.split(".", 1)[1] for name in schema if "." in name})
+        raise ValueError(f"Expert tensor layout matched {[m[1] for m in matched] or 'nothing'}: {suffixes}")
+    return matched[0]
+
+
+def expert_format(schema):
+    """(format name, {role: tensor suffix}) of this checkpoint or store header."""
+    return describe(schema)[1:]
+
+
+def validate(schema):
+    """Refuse a schema its backend's arithmetic does not read exactly (tensor names, dtypes, shapes)."""
+    found, _, names = describe(schema)
+    found.validate(schema, names)
+    return found
+
+
+def by_name(name):
+    descriptor(name)
+    return base.check(import_module(f"{__name__}.{name}"))
 
 
 def for_schema(schema):
-    """The backend for a checkpoint's (or store header's) expert tensor schema."""
-    return by_name(BY_FORMAT[expert_format(schema)[0]])
+    """The backend for a checkpoint's (or store header's) expert tensor schema, after validating the schema."""
+    return by_name(validate(schema).NAME)
 
 
 def for_transform(transform):
     """The backend whose layer-store records carry this transform."""
     for name in NAMES:
-        backend = by_name(name)
-        if backend.TRANSFORM == transform:
-            return backend
+        if descriptor(name).TRANSFORM == transform:
+            return by_name(name)
     raise ValueError(f"No backend writes layer-store transform {transform!r}")
 
 
