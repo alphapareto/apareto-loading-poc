@@ -255,8 +255,10 @@ B 69.4 / 73.7, C 67.9 / 71.9, D 84.3 / 86.5. The other budgets show the same pat
 What it shows: A is above B and C at every budget, but only by about 1 point over B (0.3 on the held-out problems)
 and 2 to 2.5 over C; D is 14 to 6 points higher. On this checkpoint the prediction adds little beyond the
 prompt-independent prior, and most of the coverage comes from the prior itself. The same measurement on the NVFP4
-checkpoint, which would say whether this is a property of the transfer or of the prediction, is not available here;
-no pass mark is applied. Two differences from the served runs: here nothing is refreshed during the 1,000 tokens and
+checkpoint ([RESULTS.md](RESULTS.md#how-much-of-the-keep-set-is-prediction), made through this repository's
+server) gives the same pattern: at 34%, A 72.8, B 71.6, C 70.9, D 85.6 for picks. So this is a property of the
+prediction on this benchmark, not of the transfer: the predictor behaves on this checkpoint as it does on the one
+it was built for. Two differences from the served runs: here nothing is refreshed during the 1,000 tokens and
 nothing is rescued, while the flip24 runs refresh every 1,056 thinking tokens and rescue about 3% of the picks (76.5%
 of picks computed at 34%, seed 42).
 

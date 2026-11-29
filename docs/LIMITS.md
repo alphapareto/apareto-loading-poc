@@ -2,6 +2,11 @@
 
 ## Scope
 
+- **The benchmark does not isolate the prediction.** It shows that the model keeps its score on the keep-set.
+  A keep-set that is the same for every prompt covers nearly as many of the router's picks, and on held-out
+  problems the per-request prediction covers no more than it
+  ([RESULTS.md](RESULTS.md#how-much-of-the-keep-set-is-prediction)). Whether the prediction pays off needs a
+  workload that one fixed set of experts cannot serve, which is not measured here.
 - **One benchmark.** This release serves and measures LiveCodeBench v6 (the `code` profile). Agentic serving
   (multi-turn tool use) is not part of it.
 - **Thinking requests only.** Every request is served with thinking on, as LiveCodeBench runs. A request rendered
