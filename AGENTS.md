@@ -26,7 +26,8 @@ apareto_loader/            core library: config, store and layer store, bank, se
 apareto_loader/backends/   what depends on the experts' weight format and GPU, behind one interface (base.py)
   nvfp4/                   NVFP4 experts on SM120: record transform, FlashInfer MoE slot kernel (moe_slots.py),
                            CPU-expert arithmetic (cpu_kernels/)
-  int4/                    int4 experts on sm_80 and newer: record transform (int4_kr_v2), Triton kernels
+  int4/                    int4 experts on sm_80 and newer: record transform (int4_kr_v2), Triton kernels,
+                           CPU-expert arithmetic (cpu_kernels/)
 apareto_loader/vllm027/    the vLLM 0.27 plugin: loader, model, worker, scheduler, middleware, nudging (ladder)
   cpu_experts_src/         C++/CUDA sources for the CPU-served experts of the rescue: server, ring, fallback structure;
                            the arithmetic is the backend's (JIT-built on first use, per backend and GPU)
