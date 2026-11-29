@@ -123,25 +123,30 @@ physical                                                     8,192 MiB
 ├─ driver reserved                                             352 MiB   measured
 └─ addressable                                               7,840 MiB   measured
 
- at the peak:
- dense weights                                              ~2,867 MiB   arithmetic
-   lm_head 970 · embed_tokens 970 · DeltaNet 508 · shared experts 241 · attention 135 · norms, routers 40
- CUDA context, workspaces, compile state                      ~930 MiB   derived (3,797 used before the bank)
- expert bank: 1,680 slots × 1,634,304 B                      2,618 MiB   measured
+ at the peak, with the token-embedding table in pinned host RAM (embed_on_host, the profile's setting):
+ dense weights on the GPU                                   ~1,897 MiB   arithmetic
+   lm_head 970 · DeltaNet 508 · shared experts 241 · attention 135 · norms, routers 40
+   (embed_tokens, 970 MiB, in pinned host RAM, read by the GPU over PCIe)
+ expert bank: 2,300 slots × 1,634,304 B                      3,585 MiB   measured
  KV cache + DeltaNet state, 65,737 tokens, bf16              1,335 MiB   set (1,400,000,000 B)
- activations, CUDA-graph pools, CPU-path buffers               ~29 MiB   derived
- free at the peak                                           49–63 MiB    measured, 7 boots
+ CUDA context, workspaces, compile state, activations,        ~950 MiB   derived (the remainder at the peak)
+   CUDA-graph pools, CPU-path buffers
+ free at the peak                                           61–71 MiB    measured, 3 boots
 ```
+
+With the table on the GPU (the setting of the flip24 seeds 42 and 1234), 4,239,523,840 B were free after the dense
+weights and the bank held 1,680 slots, with 49 to 63 MiB free at the peak over 7 boots. Moving the table released
+1,551,892,480 B: its own 1,017,118,720 B and allocator blocks left from loading the weights.
 
 How the bank size was found: boot with stress requests that reach the worst moments (full 1,024-token prefill
 chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt), read the free memory at the peak from the
-allocator's counters (`APARETO_MEMORY_STATS`) and NVML, and add slots until about 50 MiB remain. The two agreed to
+allocator's counters (`APARETO_MEMORY_STATS`) and NVML, and add slots until about 50 MiB remain (the margin, below, is 40 MiB). The two agreed to
 the MiB; vLLM's own startup profile is far more pessimistic and is not used as a limit (as on SM120).
 
 The free memory varies between boots, not within a run: the allocator's reserved peak stays at its level after
 startup (the KV cache is reserved at boot, the CUDA-graph pools are fixed after capture), and both 8-hour flip24 runs
-ended with the 61.1 MiB they had after the first request. Over 7 boots with 1,680 slots the minimum was 49.1 to 63.1
-MiB. The launcher stops the server when the sampled NVML peak passes the addressable memory minus
+ended with the 61.1 MiB they had after the first request. Over 7 boots with 1,680 slots (table on the GPU) the
+minimum was 49.1 to 63.1 MiB; over 3 boots with 2,300 slots (table in host RAM), 61.1 to 71.1 MiB. The launcher stops the server when the sampled NVML peak passes the addressable memory minus
 `gpu_margin_bytes` (`scripts/serve_bank.py`), so the margin has to sit below that spread: with 50 MiB one boot was
 stopped at 49.1 MiB; the profile uses 40 MiB.
 
@@ -152,7 +157,21 @@ length; full attention holds 544 tokens per block in bf16. So the KV bytes are (
 layers only (the DeltaNet state stays bf16, its errors would accumulate) would hold 1,088 tokens per block: 713 MB at
 65,737 tokens, about 409 more bank slots (predicted, not measured; on sm_86 it also changes vLLM's attention backend).
 
-Host RAM: the host tier pins the whole Q4INT store (15.6 GiB); the server's peak was 21.4 to 21.5 GB.
+Host RAM: the host tier pins the whole Q4INT store (15.6 GiB) and, with embed_on_host, the embedding table
+(0.95 GiB); the server's peak was 22.6 GB (21.4 to 21.5 GB with the table on the GPU).
+
+### The token-embedding table in host RAM
+
+The table is read one row per token, so it does not need GPU memory. With `--embed-on-host`
+(`vllm027/host_embedding.py`) the loader copies it to pinned host RAM right after vLLM has loaded the dense weights
+and before the bank is sized, and makes the parameter's storage that host copy: it stays a CUDA tensor of the same
+shape and dtype, so vLLM's compiled forward and its CUDA graphs read it with the same `F.embedding`, across PCIe.
+Measured on this machine (inside `torch.compile` and a CUDA graph): one decode token's lookup 2.8 -> 6.0 µs, a
+1,024-token prefill chunk 34 µs -> 1.31 ms, the rows bitwise equal (`tests/test_host_embedding.py`). The 620 extra
+slots move experts from the CPU to the GPU. On the stress requests, one boot each: CPU experts per layer and token
+2.83 -> 1.86, CPU timeouts 1,591 -> 729, thinking decode 30.7 -> 48.6 tokens/s with a 6k-token prompt and 27.3 ->
+42.9 tokens/s after a 31k-token prompt. The output head (also 0.95 GiB) stays on the GPU: it is read in full every
+token.
 
 ## 4. Verification
 
@@ -178,6 +197,15 @@ After the backend descriptors and the request-lifecycle changes (the code of thi
 | `tests/smoke_server.py --profile code-8gb-q4int` (value-by-value boot record, per-layer quota on every selection and refresh, HTTP 400 refusals, a request served after them) | pass |
 | `tests/check_rescue_log.py` | think agreement 0.999914, answer 1.0; no illegal rescue |
 | memory | 49.1, 51.1 and 53.1 MiB free at the peak over 3 boots |
+
+With the embedding table in host RAM and 2,300 slots (the current profile):
+
+| gate | result |
+|---|---|
+| `tests/test_host_embedding.py` | all 13 checks pass: the table's storage is the pinned host copy, lookups bitwise equal eager, under torch.compile and from a CUDA graph; tied tables refused |
+| `tests/smoke_server.py --profile code-8gb-q4int`, 2 boots | pass, both |
+| `tests/check_rescue_log.py` (stress boot) | think agreement 0.999785, answer 1.0; no illegal rescue |
+| memory, 3 boots | 61.1, 71.1 and 71.1 MiB free at the peak |
 
 The NVFP4 code was moved into `backends/nvfp4` without arithmetic changes and checked on this machine against the
 previous code: record layout, store bytes, engine state, every argument of the CUTLASS call, and the CPU-expert
@@ -265,7 +293,7 @@ of picks computed at 34%, seed 42).
 | | here | reference |
 |---|---|---|
 | checkpoint | Q4INT W4A16 | NVFP4 |
-| keep-set on the GPU | 1,680 of 3,482; the rest and most rescues on the CPU | all (5,256 slots) |
+| keep-set on the GPU | 1,680 of 3,482 in the flip24 seeds 42 and 1234 (2,300 in the current profile, with the embedding table in host RAM); the rest and most rescues on the CPU | all (5,256 slots) |
 | arithmetic | GPU bf16 activations, CPU int8 | GPU FP4 activations, CPU int8 for rescues |
 | requests at once | 1 | up to 3 |
 | GPU margin | 40 MiB | 200 MiB |
@@ -281,6 +309,7 @@ problems is larger than any budget effect measured on SM120 (RESULTS.md).
   (§3).
 - Prefill streams every layer's experts from host RAM over PCIe; on a x4 Gen3 link a 1,024-token chunk takes a few
   seconds. Small next to minutes of decode on this benchmark.
-- About half the keep-set runs on the CPU here, so the CPU kernel and its core count set the decode speed.
-- Not done yet: the token embedding in pinned host RAM (0.95 GiB, about 620 more bank slots, predicted); an FP8 KV
-  cache for the full-attention layers (§3); the NVFP4 GPU gates on SM120 after the backend move.
+- A third of the keep-set (half with the table on the GPU) runs on the CPU here, so the CPU kernel and its core count
+  set the decode speed.
+- Not done yet: parallel requests (`max_num_seqs` above 1, as on SM120); an FP8 KV cache for the full-attention layers
+  (§3); the NVFP4 GPU gates on SM120 after the backend move.

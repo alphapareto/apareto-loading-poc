@@ -93,6 +93,9 @@ def main():
                         help='the first think block is a midrun selection too, from the prefill read')
     parser.add_argument('--ladder', default=None,
                         help="think-end ladder spec (config/ladder.json) attached to every thinking request; 'off': none")
+    parser.add_argument('--embed-on-host', action='store_true',
+                        help='keep the token-embedding table in pinned host RAM (read by the GPU over PCIe); the '
+                             'GPU memory it frees goes to the expert bank')
     parser.add_argument('--routing-log', action='store_true',
                         help='verification only: log every decode step\'s router picks and their fate for '
                              'tests/check_rescue_log.py (slower; not for benchmarks)')
@@ -171,6 +174,7 @@ def main():
                           gpu_experts=args.gpu_experts, cpu_experts=cpu_experts, cpu_rescue=args.cpu_rescue,
                           midrun_every=args.midrun_every, midrun_weight=args.midrun_weight,
                           midrun_at_prefill=args.midrun_at_prefill, routing_log=args.routing_log,
+                          embed_on_host=args.embed_on_host,
                           ladder=None if args.ladder is None else str(Path(args.ladder).resolve()),
                           midrun_bundle=None if args.midrun_bundle is None else str(args.midrun_bundle.resolve()))
     scheduler = args.scheduler_cls or (ASYNC_SCHEDULER if args.async_scheduling else SCHEDULER)
