@@ -12,11 +12,17 @@ Per MoE layer of a decode step, inside the decode CUDA graph:
 The server is a C++ thread with a worker pool pinned to the given cores; it reads the records in place in the host
 tier (their host_table addresses are host addresses: the tier is registered, UVA).
 
-Built with torch's cpp_extension on first use (sm_120 machine code, AVX2); the build runs in the worker process,
-so build it once beforehand in a capped scope (tests/test_cpu_experts.py does).
+Built with torch's cpp_extension on first use, once per expert backend and GPU architecture: the sources here are the
+format-independent part (server, worker pool, ring, rescue rule, the fallback's structure); the expert arithmetic is
+the backend's (apareto_loader/backends/<name>/cpu_kernels: expert_cpu.h for the AVX2 kernel, expert_gpu.cuh for the
+GPU fallback), on the include path of the build. Machine code for the GPU the build runs on (or TORCH_CUDA_ARCH_LIST
+when no GPU is visible). The build runs in the worker process, so build it once beforehand in a capped scope.
 """
 import os
 from pathlib import Path
+import re
+import subprocess
+import sys
 
 import numpy as np
 import torch
@@ -24,24 +30,74 @@ import torch
 SRC = Path(__file__).resolve().parent / 'cpu_experts_src'
 COUNTERS = ('layers', 'pairs', 'timeouts', 'fallback_pairs', 'wait_ns', 'no_host_record',
             'rescued', 'rescued_uweight', 'rescue_no_record', 'rescued_gpu', 'served_requests', 'served_pairs', 'served_experts', 'stale', 'compute_ns')
-_module = None
+_modules = {}
 
 
-def module():
-    global _module
-    if _module is None:
+def _nvcc_major(home):
+    try:
+        out = subprocess.run([str(Path(home) / 'bin' / 'nvcc'), '--version'], capture_output=True, text=True).stdout
+    except OSError:
+        return None
+    found = re.search(r'release (\d+)\.', out)
+    return found.group(1) if found else None
+
+
+def cuda_home():
+    """A CUDA toolkit whose nvcc has torch's CUDA major version: CUDA_HOME or /usr/local/cuda when it fits, else the
+    venv's own NVIDIA wheels (requirements.lock pins nvidia-cuda-nvcc), exposed in the layout torch's build helper
+    expects (bin/, include/, lib64/) through symlinks in $APARETO_HOME/cuda<major>."""
+    import torch
+    want = torch.version.cuda.split('.')[0]
+    for home in (os.environ.get('CUDA_HOME'), '/usr/local/cuda'):
+        if home and _nvcc_major(home) == want:
+            return home
+    wheel = Path(torch.__file__).resolve().parent.parent / 'nvidia' / f'cu{want}'
+    if _nvcc_major(wheel) != want:
+        raise RuntimeError(f'No CUDA {want} nvcc: CUDA_HOME, /usr/local/cuda and {wheel} have none')
+    from apareto_loader import paths
+    home = paths.home() / f'cuda{want}'
+    home.mkdir(parents=True, exist_ok=True)
+    for name, target in (('bin', 'bin'), ('include', 'include'), ('lib64', 'lib'), ('nvvm', 'nvvm')):
+        link = home / name
+        if not link.exists():
+            link.symlink_to(wheel / target)
+    return str(home)
+
+
+def _arch():
+    """TORCH_CUDA_ARCH_LIST when set (the installer's prebuild), else the current GPU."""
+    import torch
+    listed = os.environ.get('TORCH_CUDA_ARCH_LIST', '').replace(';', ' ').split()
+    if listed:
+        major, minor = (int(x) for x in listed[0].split('+')[0].split('.')[:2])
+    elif torch.cuda.is_available():
+        major, minor = torch.cuda.get_device_capability()
+    else:
+        raise RuntimeError('No GPU visible: set TORCH_CUDA_ARCH_LIST to the GPU to build for (e.g. 8.6 or 12.0)')
+    return f'{major}{minor}'
+
+
+def module(backend):
+    """The CPU-expert extension for an expert backend (apareto_loader.backends), built on first use."""
+    arch = _arch()
+    key = (backend.NAME, arch)
+    if key not in _modules:
         import shutil
-        import sys
-        from torch.utils.cpp_extension import load
+        home = cuda_home()
+        os.environ['CUDA_HOME'] = home
+        import torch.utils.cpp_extension as cpp
+        cpp.CUDA_HOME = home        # read when the module was first imported
         os.environ.setdefault('MAX_JOBS', '2')
         if shutil.which('ninja') is None:   # the venv's ninja, when the venv is not on PATH (the server's case)
             os.environ['PATH'] = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
-        _module = load(name='apareto_cpu_experts',
-                       sources=[str(SRC / 'cpu_experts.cpp'), str(SRC / 'cpu_experts_kernels.cu')],
-                       extra_cflags=['-O3', '-mavx2', '-mfma', '-mf16c'],
-                       extra_cuda_cflags=['-O3', '-gencode=arch=compute_120,code=sm_120'],
-                       verbose=False)
-    return _module
+        kernels = Path(backend.__file__).resolve().parent / 'cpu_kernels'
+        _modules[key] = cpp.load(name=f'apareto_cpu_experts_{backend.NAME}_sm{arch}',
+                                 sources=[str(SRC / 'cpu_experts.cpp'), str(SRC / 'cpu_experts_kernels.cu')],
+                                 extra_include_paths=[str(kernels)],
+                                 extra_cflags=['-O3', '-mavx2', '-mfma', '-mf16c'],
+                                 extra_cuda_cflags=['-O3', f'-gencode=arch=compute_{arch},code=sm_{arch}'],
+                                 verbose=False)
+    return _modules[key]
 
 
 def parse_cores(text):
@@ -58,12 +114,16 @@ def parse_cores(text):
 
 
 class CpuExperts:
-    """One per worker process. offsets: the record field offsets (layer store layout) in w13, s13, w2, s2, global13,
-    global2 order."""
+    """One per worker process. backend: the expert backend; offsets: the record field offsets (layer store layout) in
+    the backend's CPU_OFFSET_FIELDS order."""
 
     def __init__(self, layers, offsets, cores, timeout_us=1000.0, device=0, per_pair_us=150.0, absent_cpu=True,
-                 rescue_x=0.0, rescue_cap=0):
-        self.m = module()
+                 rescue_x=0.0, rescue_cap=0, backend=None):
+        if backend is None:
+            raise ValueError('CpuExperts needs the expert backend (apareto_loader.backends)')
+        if len(offsets) != len(backend.CPU_OFFSET_FIELDS):
+            raise ValueError(f'{backend.NAME}: {len(backend.CPU_OFFSET_FIELDS)} record offsets, got {len(offsets)}')
+        self.m = module(backend)
         self.layers = layers
         self.cores = parse_cores(cores)
         # rescue_cap: one cap for every layer, or one per layer; 0 = no rescue there.
@@ -189,46 +249,10 @@ class CpuExperts:
         self.m.stop()
 
 
-_E2M1 = None
-
-
-def dequant_record(address, layout):
-    """fp64 (w13 [2F, H] as [up; gate], w2 [H, F]) of the record at a host address, from the stored bytes: the
-    unswizzle of layer_store.inverse_record, independent of the kernels' scale-offset arithmetic."""
-    import ctypes
-    import numpy as np
-    global _E2M1
-    if _E2M1 is None:
-        _E2M1 = np.array([0, .5, 1, 1.5, 2, 3, 4, 6, -0., -.5, -1, -1.5, -2, -3, -4, -6])
-
-    def raw(name):
-        f = layout[name]
-        return np.frombuffer(ctypes.string_at(address + f['offset'], f['nbytes']), dtype=np.uint8)
-
-    def e4m3(x):
-        x = x.astype(np.int64)
-        e, m = (x >> 3) & 0xF, x & 7
-        return np.where((x & 0x7F) == 0x7F, 0.0, np.where(e == 0, m * 2.0 ** -9, (1 + m / 8) * 2.0 ** (e - 7)))
-
-    def matrix(packed, scales, rows, cols):
-        q = raw(packed).reshape(rows, cols // 2)
-        w = np.empty((rows, cols))
-        w[:, 0::2], w[:, 1::2] = _E2M1[q & 15], _E2M1[q >> 4]
-        pr, pc = layout[scales]['shape']
-        s = raw(scales).reshape(pr // 128, pc // 4, 32, 4, 4).transpose(0, 3, 2, 1, 4).reshape(pr, pc)[:rows, :cols // 16]
-        return w * np.repeat(e4m3(s), 16, axis=1)
-
-    rows13, cols13 = layout['w13']['shape'][0], layout['w13']['shape'][1] * 2
-    rows2, cols2 = layout['w2']['shape'][0], layout['w2']['shape'][1] * 2
-    g13 = raw('global13').view(np.float32)[0]
-    g2 = raw('global2').view(np.float32)[0]
-    return matrix('w13', 's13', rows13, cols13) / g13, matrix('w2', 's2', rows2, cols2) / g2
-
-
 class NumericsProbe:
     """Measurement only (eager boots): for every absent allowed (token, expert) of the first
     `steps` paged decode steps, the expert's output three ways from the same MoE input row: the GPU path as served
-    without the CPU (FP4 activations, zero-copy), the CPU kernel (int8 activations), and fp64 from the record.
+    without the CPU (the backend's kernel, zero-copy), the CPU kernel (int8 activations), and fp64 from the record.
     Writes one JSON row per pair: relative L2 error and cosine of the GPU and CPU outputs against fp64."""
 
     def __init__(self, spec):
@@ -256,7 +280,8 @@ class NumericsProbe:
         pairs = absent.nonzero().tolist()
         if not pairs:
             return
-        offsets = {n: engine.host_layout[n]['offset'] for n in ('w13', 's13', 'w2', 's2', 'global13', 'global2')}
+        fields = engine.backend.CPU_OFFSET_FIELDS
+        offsets = {n: engine.host_layout[n]['offset'] for n in fields}
         host_w13 = engine.host_table[layer, 0].cpu().numpy()
         for t, k in pairs:
             e = int(ids[t, k])
@@ -267,13 +292,12 @@ class NumericsProbe:
             gid = torch.full((1, 8), -1, dtype=torch.int32, device=hidden.device); gid[0, 0] = e
             gw = torch.zeros((1, 8), dtype=weights.dtype, device=hidden.device); gw[0, 0] = 1
             gpu = engine.run(layer, x, gid, gw, host=engine.host_table)[0].double().cpu().numpy()
-            cpu = module().expert(base, x[0].float().cpu().contiguous(),
-                                  [offsets[n] for n in ('w13', 's13', 'w2', 's2', 'global13', 'global2')], 1)
+            cpu = module(engine.backend).expert(base, x[0].float().cpu().contiguous(),
+                                  [offsets[n] for n in fields], 1)
             cpu = cpu.double().numpy()
-            w13, w2 = dequant_record(base, engine.host_layout)
+            gate_w, up_w, w2 = engine.backend.dequant_host_record(base, engine.host_layout)
             xf = x[0].double().cpu().numpy()
-            middle = w13.shape[0] // 2
-            up, gate = w13[:middle] @ xf, w13[middle:] @ xf
+            up, gate = up_w @ xf, gate_w @ xf
             ref = w2 @ (gate / (1 + np.exp(-gate)) * up)
             norm = float(np.linalg.norm(ref)) or 1e-30
             row = {'step': self.seen, 'layer': layer, 'token': t, 'expert': e, 'ref_norm': norm,

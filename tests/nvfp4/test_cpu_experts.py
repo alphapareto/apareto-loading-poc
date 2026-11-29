@@ -44,7 +44,7 @@ mutations      deleting the fallback (finish without it) must fail P3 fallback; 
                P1 multi (both checked by running the check on a broken input).
 
   systemd-run --user --scope -p MemoryMax=16G env MAX_JOBS=2 CUDA_VISIBLE_DEVICES=1 \
-      ~/.apareto/venv/bin/python tests/test_cpu_experts.py --tag <fresh>
+      ~/.apareto/venv/bin/python tests/nvfp4/test_cpu_experts.py --tag <fresh>
 """
 import argparse
 from datetime import datetime, timezone
@@ -57,11 +57,15 @@ import traceback
 import numpy as np
 import torch
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from apareto_loader import paths
 from apareto_loader.layer_store import LayerStore, inverse_record
 from apareto_loader.vllm027 import cpu_experts
+from functools import partial
+from apareto_loader import backends
+NVFP4 = backends.by_name('nvfp4')
+CpuExperts = partial(cpu_experts.CpuExperts, backend=NVFP4)
 
 import os
 STORES = paths.stores()
@@ -118,7 +122,7 @@ def main():
     faulthandler.dump_traceback_later(240, repeat=True)   # a hang shows where it is
     try:
         t0 = time.time()
-        m = cpu_experts.module()
+        m = cpu_experts.module(NVFP4)
         record['build_seconds'] = round(time.time() - t0, 1)
         store = LayerStore(STORE)
         layout, stride = store.layout, store.stride
@@ -152,7 +156,7 @@ def main():
 
         # in-graph pieces: one CpuExperts, on the given cores
         dev = torch.device('cuda')
-        cx = cpu_experts.CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0)
+        cx = CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0)
         keep = torch.ones(E, dtype=torch.bool, device=dev)
         table = torch.zeros(E, dtype=torch.int32, device=dev)
         host = torch.zeros(E, dtype=torch.int64, device=dev)
@@ -361,7 +365,7 @@ def main():
             allowed = (lg >= 0) & kp[np.clip(lg, 0, None)]
             return np.where(allowed, lg, -1), np.where(allowed, wts, 0)
 
-        cx = cpu_experts.CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0, absent_cpu=False,
+        cx = CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0, absent_cpu=False,
                                     rescue_x=0.13, rescue_cap=1)
         bad_off, bad_on = [], []
         for case in range(200):
@@ -381,7 +385,7 @@ def main():
 
         bad, mutated_seen, total, gpu_total = [], 0, 0, 0
         for x, cap in ((0.13, 1), (0.13, 2), (0.05, 1), (0.05, 2)):
-            cx = cpu_experts.CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0, absent_cpu=False,
+            cx = CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0, absent_cpu=False,
                                         rescue_x=x, rescue_cap=cap)
             for case in range(100):
                 lg, kp, ab, w = random_case()
@@ -408,7 +412,7 @@ def main():
             caps = [int(c) for c in rng.integers(0, 9, 40)]
             caps[rlayer] = own_cap
             caps[rlayer - 1] = caps[rlayer + 1] = (own_cap + 2) % 9
-            cx = cpu_experts.CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0, absent_cpu=False,
+            cx = CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0, absent_cpu=False,
                                         rescue_x=0.05, rescue_cap=caps)
             for case in range(100):
                 lg, kp, ab, w = random_case()
@@ -441,7 +445,7 @@ def main():
 
         bad_g, plain_differs, ones_bad, total_g = [], 0, [], 0
         for x, cap in ((0.13, 1), (0.13, 2), (0.25, 1), (0.25, 2)):
-            cx = cpu_experts.CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0, absent_cpu=False,
+            cx = CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0, absent_cpu=False,
                                         rescue_x=x, rescue_cap=cap)
             gtab = np.exp(rng.normal(0, 0.7, (40, E))).astype(np.float32)
             cx.set_rescue_gain(gtab, dev)
@@ -474,7 +478,7 @@ def main():
         want3 = 0.3 * m.expert(addr(rlayer, 9), x3[0].float().cpu().contiguous(), offsets, 1).double()
         rows = {}
         for name, timeout in (('cpu', 1000.0), ('gpu_fallback', 0.0)):
-            cx = cpu_experts.CpuExperts(40, offsets, args.cores, timeout_us=timeout, device=0, per_pair_us=0.0 if timeout == 0 else 150.0,
+            cx = CpuExperts(40, offsets, args.cores, timeout_us=timeout, device=0, per_pair_us=0.0 if timeout == 0 else 150.0,
                                         absent_cpu=False, rescue_x=0.13, rescue_cap=1)
             keep.copy_(torch.from_numpy(kp)); table.fill_(1); table[9] = -1; host.zero_()   # 9 absent: a CPU rescue
             cx.set_rescue(True)
@@ -492,7 +496,7 @@ def main():
         # R3c: several rescues in one token row (cap 2 / 3), a resident one going to the GPU, two rows sharing an
         # expert, and the GPU fallback of the same pairs: each row = sum of weight x expert over its CPU rescues
         def r3c(lg, w, dropped, resident, cap, timeout):
-            cx = cpu_experts.CpuExperts(40, offsets, args.cores, timeout_us=timeout, device=0,
+            cx = CpuExperts(40, offsets, args.cores, timeout_us=timeout, device=0,
                                         per_pair_us=0.0 if timeout == 0 else 150.0, absent_cpu=False, rescue_x=0.13, rescue_cap=cap)
             kp = np.ones(E, dtype=bool); kp[list(dropped)] = False
             keep.copy_(torch.from_numpy(kp)); table.fill_(1); host.zero_()
@@ -543,7 +547,7 @@ def main():
               'a row missing one of its two rescues fails the 0.9999 bar')
 
         # P3 fallback: timeout 0 -> the GPU computes the CPU pairs zero-copy
-        cx = cpu_experts.CpuExperts(40, offsets, args.cores, timeout_us=0.0, device=0, per_pair_us=0.0)
+        cx = CpuExperts(40, offsets, args.cores, timeout_us=0.0, device=0, per_pair_us=0.0)
         logical = torch.tensor([[11, 20, 21, 22, 23, 24, 25, 26],
                                 [30, 31, 12, 13, 32, 33, 34, 35],
                                 [40, 41, 42, 11, 43, 44, 45, 46]], dtype=torch.int32, device=dev)
@@ -566,7 +570,7 @@ def main():
         time.sleep(0.05)
         hidden2 = (torch.randn(3, H, device=dev) * 0.5).to(torch.bfloat16)
         cx.stop()
-        cx = cpu_experts.CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0)
+        cx = CpuExperts(40, offsets, args.cores, timeout_us=1000.0, device=0)
         ids, scales, fused2 = run(layer, logical, weights, hidden2)
         want2 = expected(layer, logical.cpu(), weights.cpu(), hidden2, {11, 12, 13})
         cos2, _ = close(fused2.float(), want2)

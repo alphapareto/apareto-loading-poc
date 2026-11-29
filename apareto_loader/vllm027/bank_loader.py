@@ -7,7 +7,8 @@ Order:
    allocated before vLLM's memory profiling so its KV sizing accounts for it. The fit check is in exact bytes:
    free memory now >= bank + KV + activation reserve + margin (no utilization fraction).
 3. The host RAM tier: a bounded LRU of layer-store records in pinned RAM (host_tier.py says why bounded).
-4. The patched MoE kernel and early R* are bound.
+4. The expert backend (apareto_loader.backends, chosen from the checkpoint's expert tensors and checked against the
+   layer store's transform and the GPU) builds its kernels; early R* is bound.
 5. Warm start: the warm set (config.warm_set: the first experts of every layer) is loaded and is every layer's
    decode mask until the first request selects, so every decode table entry the router can reach is valid from the
    first step (and during CUDA-graph capture).
@@ -15,7 +16,6 @@ Order:
 from dataclasses import replace
 import time
 
-import numpy as np
 import torch
 from vllm.config import get_current_vllm_config
 from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
@@ -23,9 +23,9 @@ from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
 from apareto_loader import paths
 from apareto_loader.bank import bank_minimum
 from apareto_loader.config import ExpertConfig, cpu_experts_spec, cpu_rescue_spec, warm_set
+from apareto_loader import backends
 from apareto_loader.layer_store import LayerStore, check_source_header
-from apareto_loader.store import Checkpoint, EXPERT_RE, Ranking, expert_format
-from . import moe_slots
+from apareto_loader.store import Checkpoint, EXPERT_RE, Ranking
 from .bank_engine import BankEngine, early_selector
 from .bank_model import BankRoutedExperts
 from .host_tier import BankLoader, HostTier
@@ -38,7 +38,7 @@ class BankModelLoader(DefaultModelLoader):
     def _get_weights_iterator(self, source):
         """vLLM's default safetensors path, except that routed-expert tensors are skipped by name before they
         are read: the bank serves experts from the layer store. vLLM's own EP filter only skips names ending in
-        `.weight`, and this checkpoint stores experts as weight_packed / weight_scale / *_global_scale."""
+        `.weight`, and quantized checkpoints store experts as weight_packed / weight_scale / ..."""
         from safetensors import safe_open
         from vllm.model_executor.model_loader.weight_utils import _natural_sort_key
         _, files, use_safetensors = self._prepare_weights(source.model_or_path, source.subfolder, source.revision,
@@ -74,19 +74,17 @@ class BankModelLoader(DefaultModelLoader):
             checkpoint.fingerprint_cache_dir = paths.cache() / 'apareto' / 'fingerprints'
             # config.store: the source header the layer store was built from (the store itself is deleted).
             source = check_source_header(config.store, ranking, checkpoint)
-            input_suffix = expert_format(checkpoint.schema)[1]['input_scale']
-            constants = []
             with torch.no_grad():
                 for layer, module in sorted(modules.items()):
                     for name, parameter in module.named_parameters():
                         parameter.fill_(0 if 'packed' in name else 1)   # unreachable native placeholder
-                    scales = {projection: np.array([np.frombuffer(checkpoint.read_tensor(layer, expert,
-                        projection + '.' + input_suffix), dtype='<f4')[0] for expert in range(ranking.experts)])
-                              for projection in ('gate_proj', 'up_proj', 'down_proj')}
-                    constants.append([float(min(scales['gate_proj'].min(), scales['up_proj'].min())),
-                                      float(scales['down_proj'].min())])
-            store = LayerStore(config.layer_store, ranking, source['header_sha256'])
             device = next(model.parameters()).device
+            # The backend is bound once, here: chosen from the checkpoint, refused on a GPU it does not run on or with
+            # a layer store another backend wrote.
+            backend = backends.for_schema(checkpoint.schema)
+            backends.check_device(backend, device)
+            constants = backend.layer_constants(checkpoint, ranking)
+            store = LayerStore(config.layer_store, ranking, source['header_sha256'], transform=backend.TRANSFORM)
             predictor = early_selector(config.think_bundle)
             # Before early R* predicts, the bank keeps only the decode set (pre_prediction_keep 'decode').
             minimum = bank_minimum(config.budget, predictor.layer_cap, 'decode', ranking.layers, ranking.experts)
@@ -111,7 +109,7 @@ class BankModelLoader(DefaultModelLoader):
                 raise ValueError(f'Bank of {slots} slots ({bank_bytes} B) + KV {kv} B + activation reserve '
                                  f'{config.activation_reserve_bytes} B + margin {config.gpu_margin_bytes} B = {need} B '
                                  f'exceeds the {free} B free after the dense weights')
-            engine = BankEngine(slots, store.layout, constants,
+            engine = BankEngine(slots, store.layout, backend, constants,
                                 native.scheduler_config.max_num_batched_tokens, device,
                                 rows=native.scheduler_config.max_num_seqs)
             engine.pre_prediction_keep = 'decode'
@@ -126,7 +124,7 @@ class BankModelLoader(DefaultModelLoader):
             host = HostTier(config.layer_store, ranking, source['header_sha256'], capacity=capacity)
             loader = BankLoader(host, engine.fields, device=device)
             store.close()
-            engine.bind(loader, predictor, moe_slots.load())
+            engine.bind(loader, predictor)
             warm = warm_set(ranking.layers, ranking.experts, config.warm_experts)
             if paged:
                 # A tier that holds the whole store never evicts: prefill's layer pair and the staged records are
@@ -158,7 +156,8 @@ class BankModelLoader(DefaultModelLoader):
                 'layer_store_record_order': host.store.record_order, 'host_tier_bytes': host.size, 'host_tier_records': host.capacity,
                 'host_tier_after_warm_start': dict(host.stats),
                 'host_tier_boot_seconds': host.boot_seconds, 'warm_set_experts': loaded,
+                'expert_backend': backend.NAME, 'layer_store_transform': store.transform,
                 'full_layer_input_scales': constants,
-                'moe_module': moe_slots.build_spec().name,
+                'moe_module': engine.compute.kernel_name(),
                 'checkpoint_fingerprint_source': checkpoint.fingerprint_source}
             checkpoint.check_unchanged()

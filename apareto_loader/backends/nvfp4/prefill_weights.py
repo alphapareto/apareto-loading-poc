@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import torch
 
-from apareto_loader.store import EXPERT_SCALE_CONVENTION, expert_format
+from .format import SCALE_CONVENTION as EXPERT_SCALE_CONVENTION, names as expert_format
 from .nvfp4 import PreparedWeights
 
 

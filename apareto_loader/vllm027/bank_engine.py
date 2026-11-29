@@ -2,8 +2,10 @@
 
 What it holds:
 - bank tensors [slots, ...] for every store field (any slot holds any expert);
-- per layer: a [256] slot table (expert -> slot, -1 if absent), alphas and input-quant scales, read by the
-  patched MoE kernel (moe_slots.py), so a layer's call costs the 256-expert amount wherever experts sit;
+- per layer: a [256] slot table (expert -> slot, -1 if absent), read by the backend's MoE kernel, so a layer's call
+  costs the 256-expert amount wherever experts sit;
+- the backend's compute state (`compute`: apareto_loader/backends), bound once at load; this module never depends
+  on the expert format;
 - the CPU master bookkeeping (apareto_loader.bank.ExpertBank).
 
 Policy:
@@ -26,8 +28,8 @@ overwritten while a queued kernel may still read its old expert. Index entries b
 only through the loader's completion event.
 
 Paged decode (gpu_experts below the bank minimum). The bank holds G < |D|
-experts and the MoE kernel reads every other expert of D from its record in pinned host memory (host_table,
-moe_slots.py), inside the decode CUDA graph. Between steps the host reads the step's routed ids (copied out
+experts and the MoE kernel reads every other expert of D from its record in pinned host memory (host_table: the
+backend's HOST_FIELDS addresses), inside the decode CUDA graph. Between steps the host reads the step's routed ids (copied out
 after the graph), stamps recency per routed expert and admits that step's misses, evicting the least recently
 routed. Ordering: A1 a slot is published on the loader stream after its copy; A2 a victim is
 unpublished on the compute stream before the next step is launched, and its slot is overwritten only after
@@ -42,6 +44,7 @@ import time
 import numpy as np
 import torch
 
+from apareto_loader.backends import base as backend_interface
 from apareto_loader.bank import ExpertBank
 from .host_tier import _device_ids
 
@@ -123,61 +126,44 @@ class BankEngine(torch.nn.Module):
     admit = True             # paged decode: admit a step's misses into the bank between steps
     cpu_stats_start = None   # CPU-path counters at the start of the request's decode
 
-    def __init__(self, capacity, layout, input_global_scales, max_tokens, device, layers=40, experts=256,
+    def __init__(self, capacity, layout, backend, constants, max_tokens, device, layers=40, experts=256,
                  extra_slots=0, rows=1):
-        """extra_slots: slots after `capacity` that the bookkeeping does not own.
+        """backend: the expert backend (apareto_loader.backends) the layer store was written for; constants: its
+        layer_constants(). extra_slots: slots after `capacity` that the bookkeeping does not own.
         rows: requests decoding at once (max_num_seqs): each has a keep row, and a
         decode step's routed ids and routing log carry one row per request."""
         super().__init__()
         self.layers, self.experts, self.capacity, self.rows = layers, experts, capacity, rows
-        dtypes = {'uint8': torch.uint8, 'float8_e4m3fn': torch.float8_e4m3fn, 'float32': torch.float32}
+        self.backend = backend
+        backend_interface.check_layout(backend, layout)
+        self.compute = backend_interface.compute_class(backend)(layout, constants, layers, experts, max_tokens, device)
         self.fields = {}
         for name, field in layout.items():
             total = capacity + extra_slots
             shape = (total, *field['shape']) if field['shape'] else (total,)
-            tensor = torch.zeros(shape, dtype=dtypes[field['dtype']], device=device)
-            if name.startswith('s'):
-                tensor.view(torch.uint8).fill_(0x38)   # FP8 1.0: unreachable slots stay finite for profiling
-            if name.startswith('global'):
-                tensor.fill_(1.0)
+            tensor = torch.zeros(shape, dtype=backend_interface.torch_dtype(field['dtype']), device=device)
+            self.compute.fill_placeholder(name, tensor)
             self.register_buffer(f'bank_{name}', tensor)
             self.fields[name] = tensor
-        scales = torch.as_tensor(input_global_scales, dtype=torch.float32, device=device)
-        if scales.shape != (layers, 2) or not bool((torch.isfinite(scales) & (scales > 0)).all()):
-            raise ValueError('Expected per-layer positive finite input-global scales [layers, 2]')
-        # Same reciprocal order as the native preparation.
-        self.register_buffer('layer_dequant', 1.0 / scales)
-        self.register_buffer('layer_quant', 1.0 / self.layer_dequant)
         self.register_buffer('table', torch.full((layers, experts), -1, dtype=torch.int32, device=device))
         # vLLM's memory profiling runs a dense forward where any expert id can appear before anything is
         # loaded; it reads this all-valid table (slot contents are placeholders) instead of `table`.
         self.register_buffer('profile_table', (torch.arange(layers * experts, device=device) % capacity)
                              .to(torch.int32).view(layers, experts))
-        self.register_buffer('alpha13', torch.ones((layers, experts), dtype=torch.float32, device=device))
-        self.register_buffer('alpha2', torch.ones((layers, experts), dtype=torch.float32, device=device))
-        self.register_buffer('a13', self.layer_quant[:, 0:1].expand(layers, experts).contiguous())
-        self.register_buffer('a2', self.layer_quant[:, 1:2].expand(layers, experts).contiguous())
-        from flashinfer.fused_moe.core import cutlass_fused_moe_workspace_size
-        hidden = layout['w2']['shape'][0]
-        middle = layout['w2']['shape'][1] * 2
-        size = cutlass_fused_moe_workspace_size(max_tokens, hidden, middle, experts, 8, x_dtype=torch.uint8,
-                                                weight_dtype=torch.int64, output_dtype=torch.bfloat16,
-                                                device=torch.device(device))   # int64: packed FP4 view
-        self.register_buffer('workspace', torch.empty(size, dtype=torch.uint8, device=device))
         self.bank = ExpertBank(capacity, layers, experts)
         self.device = device
         self.pre_prediction_keep = 'layers'   # or 'decode'
         self.decode_set = None    # D: the last decode set (warm start: the warm set)
         self.provisional = False  # True while D stands in for the prediction
         self.features = None      # features() of the current step, bound by the worker
-        self.moe = None          # patched FlashInfer module, bound at load
         self.loader = None       # host tier -> bank, bound at load
         self.predictor = None    # early R*
         self.stats = None
         self.premask = None      # routing log (enable_premask): host rows of pre-mask top-8 ids and weights
-        # Paged decode: per layer, host addresses of each expert's fc1 w / fc1 sf / fc2 w / fc2 sf (0 outside D),
+        # Paged decode: per layer, host addresses of each expert's backend.HOST_FIELDS (0 outside D),
         # and the step's routed ids (masked; -1 dropped), written inside the decode graph.
-        self.register_buffer('host_table', torch.zeros((layers, 4, experts), dtype=torch.int64, device=device))
+        self.register_buffer('host_table', torch.zeros((layers, len(backend.HOST_FIELDS), experts), dtype=torch.int64,
+                                                       device=device))
         self.register_buffer('routed', torch.full((layers, rows * 8), -1, dtype=torch.int32, device=device))
         # Each token row's keep slot (its request's row of every layer's apareto_keep), written before each forward
         # by the worker; -1 marks a padding row (CUDA graph batch padding): nothing allowed, nothing rescued.
@@ -187,8 +173,7 @@ class BankEngine(torch.nn.Module):
         """Bank smaller than the decode set. Called at load, before any decode."""
         self.paged = True
         self.host_layout = layout
-        self.host_offsets = np.array([layout[name]['offset'] for name in ('w13', 's13', 'w2', 's2')], dtype=np.int64)
-        self.global_offsets = (layout['global13']['offset'], layout['global2']['offset'])
+        self.host_offsets = np.array([layout[name]['offset'] for name in self.backend.HOST_FIELDS], dtype=np.int64)
         # Per step: masked routed ids [layers, rows * 8], in contiguous pinned buffers (a copy into a strided view of
         # pinned memory is not asynchronous).
         self.ring = [torch.empty((self.layers, self.rows * 8), dtype=torch.int32).pin_memory() for _ in range(4)]
@@ -208,37 +193,22 @@ class BankEngine(torch.nn.Module):
         return now
 
     # -- binding (after weights are loaded) ------------------------------------------------------------
-    def bind(self, loader, predictor, moe):
-        from flashinfer.utils import device_support_pdl
-        self.loader, self.predictor, self.moe = loader, predictor, moe
+    def bind(self, loader, predictor):
+        """After weights are loaded: the host tier's loader, early R*, and the backend's kernels (built here, before
+        any CUDA-graph capture)."""
+        self.loader, self.predictor = loader, predictor
+        self.compute.load_kernels()
+        self._run = self.compute.run       # bound once: the step calls the backend's method directly
         self.loader_stream = loader.stream
         if _HOST_PHASES:
             loader.phase = lambda name, since: self._phase(name, since) if self.decode_stats is not None \
                 else time.perf_counter()
-        self.enable_pdl = device_support_pdl(torch.device(self.device))
 
     # -- compute ---------------------------------------------------------------------------------------
     def run(self, layer, hidden, ids, weights, output=None, table=None, host=None):
-        """host: optional [layers, 4, 256] int64 host addresses (fc1 w, fc1 sf, fc2 w, fc2 sf) for experts whose slot
-        is -1; the kernel then reads them from pinned host memory (moe_slots.py)."""
-        from vllm import _custom_ops as ops
-        packed, input_sf = ops.scaled_fp4_quant(hidden, self.layer_quant[layer, 0:1])
-        if output is None:
-            output = torch.empty_like(hidden)
-        f = self.fields
-        quant = [self.a13[layer], f['s13'].view(torch.int32), self.alpha13[layer],
-                 self.a2[layer], f['s2'].view(torch.int32), self.alpha2[layer],
-                 (self.table if table is None else table)[layer]]
-        if host is not None:
-            quant.append(host[layer])
-        from flashinfer.fused_moe.core import ActivationType
-        self.moe.cutlass_fused_moe(output, packed, ids, weights, f['w13'].view(torch.int64), None,
-            f['w2'].view(torch.int64), None, torch.bfloat16, quant, input_sf, None, None, None, True,
-            1, 0, 1, 0, 1, 0, use_packed_weights=False, enable_alltoall=False, use_deepseek_fp8_block_scale=False,
-            use_w4_group_scaling=False, use_mxfp8_act_scaling=False, min_latency_mode=False,
-            tune_max_num_tokens=8192, enable_pdl=self.enable_pdl, activation_type=ActivationType.Swiglu,
-            use_fused_finalize=True, profile_ids=None, workspace_buffer=self.workspace)
-        return output
+        """The layer's routed experts through the backend's kernel. host: optional [layers, len(HOST_FIELDS), 256]
+        host addresses for experts whose slot is -1; the kernel then reads them from pinned host memory."""
+        return self._run(self.fields, layer, hidden, ids, weights, output, self.table if table is None else table, host)
 
     # -- loading ---------------------------------------------------------------------------------------
     def ensure(self, layer, experts=None):
@@ -277,8 +247,8 @@ class BankEngine(torch.nn.Module):
         return done
 
     def _transfer(self, layer, base, missing, slots, evicted):
-        """GPU side of a load: invalidate evicted table entries, copy the records, publish alphas and the slot
-        table on the loader stream. Returns the completion event."""
+        """GPU side of a load: invalidate evicted table entries, copy the records, publish the backend's per-expert
+        state and the slot table on the loader stream. Returns the completion event."""
         # Slots about to be overwritten may still be read by compute already enqueued.
         self.loader_stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(self.loader_stream):
@@ -289,9 +259,7 @@ class BankEngine(torch.nn.Module):
         with torch.cuda.stream(self.loader_stream):
             local = _device_ids([x - base for x in missing], self.device)
             slot_tensor = _device_ids(slots, self.device)
-            # Reciprocal, then multiply: the same order as the native preparation.
-            self.alpha13[layer].index_copy_(0, local, (1.0 / self.fields['global13'][slot_tensor]) * self.layer_dequant[layer, 0])
-            self.alpha2[layer].index_copy_(0, local, (1.0 / self.fields['global2'][slot_tensor]) * self.layer_dequant[layer, 1])
+            self.compute.published(self.fields, layer, local, slot_tensor)
             self.table[layer].index_copy_(0, local, slot_tensor.to(torch.int32))
             done = torch.cuda.Event()
             done.record(self.loader_stream)
@@ -471,8 +439,8 @@ class BankEngine(torch.nn.Module):
     # -- paged decode ---------------------------------------------------------------------------------------------
     def prepare_paged(self, keep):
         """Decode set D larger than the bank. Holds all of D in the host tier at fixed addresses, writes their
-        host table entries and alphas, and preloads the top-G of D by this request's R* rank, most
-        wanted stamped most recent. Returns (loaded, events) like prepare_decode."""
+        host table entries and the backend's per-expert state, and preloads the top-G of D by this request's R*
+        rank, most wanted stamped most recent. Returns (loaded, events) like prepare_decode."""
         keep = np.asarray(keep, dtype=bool).reshape(self.layers, self.experts)
         self._settle_admissions(wait=True)
         if self.premask is not None:
@@ -486,25 +454,18 @@ class BankEngine(torch.nn.Module):
         return self._paged_preload(keep, records, self.bank.priority, from_nvme)
 
     def _publish_host_table(self, keep, records):
-        """Hold D's records in the host tier; write their host-table entries and alphas. Returns NVMe reads."""
+        """Hold D's records in the host tier; write their host-table entries and the backend's per-expert state.
+        Returns NVMe reads."""
         host = self.loader.host
         addresses, from_nvme = host.hold_decode(records)
         address = np.array([addresses[int(r)] for r in records], dtype=np.int64)
         layer_of, local = records // self.experts, records % self.experts
-        table = np.zeros((self.layers, 4, self.experts), dtype=np.int64)
+        table = np.zeros((self.layers, len(self.backend.HOST_FIELDS), self.experts), dtype=np.int64)
         table[layer_of, :, local] = address[:, None] + self.host_offsets[None, :]
-        globals_ = np.ones((2, self.layers, self.experts), dtype=np.float32)
-        base = address - host.pointer
-        for k, offset in enumerate(self.global_offsets):
-            words = host.array.view(np.float32)
-            globals_[k, layer_of, local] = words[(base + offset) // 4]
         # Written on the compute stream (a pageable copy is ordered after the queued steps): a step still queued
-        # from the previous phase reads the old entries first. Same reciprocal-then-multiply as _transfer.
-        device_keep = torch.from_numpy(keep).to(self.device)
+        # from the previous phase reads the old entries first.
         self.host_table.copy_(torch.from_numpy(table))
-        g = torch.from_numpy(globals_).to(self.device)
-        self.alpha13.copy_(torch.where(device_keep, (1.0 / g[0]) * self.layer_dequant[:, 0:1], self.alpha13))
-        self.alpha2.copy_(torch.where(device_keep, (1.0 / g[1]) * self.layer_dequant[:, 1:2], self.alpha2))
+        self.compute.publish_host(host.array, self.host_layout, address - host.pointer, layer_of, local, keep)
         return from_nvme
 
     def _paged_preload(self, keep, records, rank, from_nvme):
@@ -563,12 +524,12 @@ class BankEngine(torch.nn.Module):
         from .cpu_experts import CpuExperts
         if not self.paged:
             raise ValueError('CPU-served misses need paged decode')
-        offsets = [self.host_layout[name]['offset'] for name in ('w13', 's13', 'w2', 's2', 'global13', 'global2')]
+        offsets = [self.host_layout[name]['offset'] for name in self.backend.CPU_OFFSET_FIELDS]
         index = torch.device(self.device).index
         self.cpu_experts = CpuExperts(self.layers, offsets, spec['cores'], spec['timeout_us'],
                                       torch.cuda.current_device() if index is None else index, spec['per_pair_us'],
                                       absent_cpu=spec['absent'] == 'cpu', rescue_x=0.0 if rescue is None else rescue['x'],
-                                      rescue_cap=0 if rescue is None else rescue['cap'])
+                                      rescue_cap=0 if rescue is None else rescue['cap'], backend=self.backend)
         self.rescue = rescue
         # The rescue score is weight x gain[layer, expert]; the worker writes each request's gain per phase
         # (BankWorker._set_rescue_gain). All ones until then.

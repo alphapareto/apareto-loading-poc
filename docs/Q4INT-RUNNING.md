@@ -1,0 +1,286 @@
+# Q4INT: running without NVFP4 (the q4int backend)
+
+**The R\* bundles are the ones shipped for the NVFP4 checkpoint, used unchanged.** Nothing was made or adjusted for
+the checkpoint served here, a 4-bit integer build of the same model by a different producer. The prediction is read
+from this checkpoint's own activations and applied to its own experts; §5 measures whether the model still solves
+the benchmark on the experts it names.
+
+Q4INT names the 4-bit integer quantized build of the model (compressed-tensors W4A16) and its serving path; in the
+code the backend is `q4int` (`apareto_loader/backends/q4int`), the profile `code-8gb-q4int`.
+
+The release is built and measured on SM120 cards with the NVFP4 checkpoint. This page covers serving the same
+system on a GPU without FP4 hardware, with a Q4INT checkpoint: what stays the same, the design choices that differ
+and the measurements behind them, the memory budget of an 8 GB card, how it was verified, and the LiveCodeBench
+results. Everything was measured on one machine:
+
+| | |
+|---|---|
+| GPU | RTX 3070 Ti, 8 GB (7,840 MiB addressable), compute capability 8.6, PCIe 3.0 x4 |
+| CPU | Intel i5-6400, 4 cores, AVX2/FMA, no AVX-512 |
+| host RAM | 30 GiB DDR4-2133 |
+| checkpoint | `qda-lab/QDA-Qwen3.6-35B-A3B-W4A16`, revision `04f4e87a`: compressed-tensors pack-quantized Q4INT, asymmetric, groups of 128 (experts and most linear layers; `lm_head`, embeddings, routers and shared experts bf16) |
+| software | stock vLLM 0.27.1 and the pins of `requirements.lock`, as on SM120 |
+
+Labels as everywhere in this repository: **measured** (with the number of boots), **predicted**, **assumed**.
+
+## 1. What stays the same
+
+Selection and decode are the release's: R\* selects the keep-set at the end of prefill from the same bundles
+(`artifacts/code/*`) with the same per-layer quota, midrun refreshes every 1,056 thinking tokens, the answer
+keep-set at `</think>`, the rescue rule with the code profiles' setting, the nudging ladder. Decode computes the
+keep-set and the rescued picks, nothing else. The server, scheduler, worker, stores, host tier and runners are the
+same code. The checkpoint is chosen by its expert tensors (40 layers × 256 experts is the only requirement), never by
+its name.
+
+## 2. What differs: the expert backend
+
+Everything that depends on how the experts' weights are stored, or on the GPU that computes them, sits in one
+backend per weight format (`apareto_loader/backends/<format>/`, interface in `backends/base.py`); the rest of the
+code never branches on the format. The backend is chosen once at boot from the checkpoint, checked against the GPU
+and against the layer store's transform, and bound: the bank engine calls its methods directly, so the decode CUDA
+graphs capture the backend's kernels.
+
+| | `nvfp4` | `q4int` |
+|---|---|---|
+| checkpoint experts | NVFP4: E2M1 values, FP8 scale per 16, FP32 global scale | Q4INT: bf16 scale and 4-bit zero point per 128 |
+| GPU | SM120 (FP4 tensor cores) | compute capability 8.0 or newer |
+| GPU expert kernel | patched FlashInfer CUTLASS, FP4 activations | Triton, bf16 activations |
+| CPU expert kernel | AVX2, int8 activations | AVX2, int8 activations |
+| expert record | 1,769,984 B | 1,634,304 B |
+
+### Why a Q4INT checkpoint
+
+On a card without FP4 tensor cores, NVFP4 weights would be computed as weight-only anyway (dequantized to bf16 in
+registers, as vLLM's Marlin fallback does); what decides speed is the bytes moved. The Q4INT build carries 8% fewer
+bytes per expert (1,634,304 vs 1,769,984), so about 8% more experts fit in the same memory. The cost: results
+are not on the reference's checkpoint (§6).
+
+### The record layout (`int4_kr_v2`)
+
+The layer store holds every expert in the layout its kernels read, built once by `setup/build_stores.sh`
+(`backends/q4int/layout.py`): the checkpoint's own bytes, reordered, nothing requantized.
+
+- **Group-major:** for each group of 128 inputs, all output rows are contiguous (`w [G, N, 64]` bytes), so a GEMV
+  reads one group's activations once and the weights as one stream. Measured on the 3070 Ti (one token's 8 picks,
+  13.07 MB, CUDA graphs): 41.3 µs with this layout against 93.1 µs on the checkpoint's row-major layout, 2.25×.
+- **Nibbles j | j + 16 per 16-byte block:** one mask or one shift gives 16 consecutive values, so the CPU's integer
+  dot needs no shuffle. Same bytes as the plain order.
+- **Gate rows, then up rows** in `w13` (the model's order). Interleaving gate and up per block of 16 rows was
+  measured as well: 37.8 µs against 37.9 µs with the fused kernel. It gains nothing, so the plain order stays.
+- Scales bf16, zero points two rows per byte; the three `weight_shape` tensors are checked at build time and not
+  stored.
+
+Checked by `tests/q4int/test_store.py`: checkpoint → record → checkpoint byte-exact, the record's dequantized
+weights bit-equal to compressed-tensors' own decompression (two independent paths), 2,400 single values against the
+documented formula, and a built store read back over all 40 layers.
+
+### GPU kernels (`backends/q4int/kernels.py`)
+
+One entry point behind the bank engine's `run()`, both paths reading experts through the layer's slot table
+(router id → bank slot):
+
+- **Decode** (up to 16 token rows, CUDA-graph safe): gate/up with the SiLU fused, one program per (pick, rows); down
+  per pick; the token's 8 picks summed in fp32 and written once. An expert absent from the bank is read from its
+  pinned host record when the host table names it. Measured: 40.3 µs per layer per token with all 8 picks in the
+  bank. Splitting down per pick instead of looping the picks inside one program took it from 59.9 to 40.3 µs (more
+  programs for the 48 SMs).
+- **Prefill** (the layer's experts all in the bank): pairs sorted by router id with vLLM's own
+  `moe_align_block_size`, then grouped GEMMs over dequantized tiles with `tl.dot`. Measured: 5.45 ms per layer per
+  1,024 tokens.
+- Arithmetic A16: bf16 activations, fp32 sums, weights `(q − z) × s` as compressed-tensors forms them. Against a
+  float64 reference: 2.5e-3 to 4.4e-3 of the largest output (`tests/q4int/test_kernels.py`).
+- vLLM's own placeholder expert layer is built with its Marlin backend (`VLLM_MOE_BACKEND`); it computes nothing.
+
+### CPU experts (`backends/q4int/cpu_kernels/`)
+
+Keep-set experts that are not in GPU memory, and most rescued picks, are computed on the CPU while the GPU runs the
+layer's other experts, by the release's CPU-expert server (`vllm027/cpu_experts.py`), with the backend's arithmetic:
+
+- activations quantized to int8 per group of 128, `maddubs` integer dots, the zero point kept exact;
+- blocks of 64 rows with the groups in the outer loop (one contiguous 4 KB run per group, which the prefetcher
+  follows), the weights read once for all token rows that named the expert;
+- the GPU fallback after a timeout reads the record over PCIe in fp32.
+
+Against float64: the CPU kernel 1.8e-2 of the largest output (int8 activations), the fallback 3.0e-3 to 4.7e-3
+(`tests/q4int/test_cpu_experts.py`). Measured with 3 cores: 93 µs for one expert per layer call, 278 µs for four,
+1,077 µs for eight. With all 4 cores every call took about 6 ms, whatever the number of experts: the server's
+threads spin, and the process's own GPU-feeding thread lost its core. On a 4-core CPU the CPU experts therefore get
+3 cores (`cores=auto:3`).
+
+### Toolchain
+
+The CPU-expert module compiles a CUDA file; it needs an `nvcc` of torch's CUDA major version (13). Without a
+system CUDA 13 toolkit, the compiler that `requirements.lock` already installs into the venv
+(`nvidia-cuda-nvcc`) is used, through symlinks in `$APARETO_HOME/cuda13`. No system install is needed.
+
+## 3. Memory budget of an 8 GB card at 64k context
+
+Profile `code-8gb-q4int` (`config/profiles.json`). The context is the reference's, 65,737 tokens; about half of the
+flip24 requests think past 60,000 tokens, so a 32k context would cut them off.
+
+```
+physical                                                     8,192 MiB
+├─ driver reserved                                             352 MiB   measured
+└─ addressable                                               7,840 MiB   measured
+
+ at the peak:
+ dense weights                                              ~2,867 MiB   arithmetic
+   lm_head 970 · embed_tokens 970 · DeltaNet 508 · shared experts 241 · attention 135 · norms, routers 40
+ CUDA context, workspaces, compile state                      ~930 MiB   derived (3,797 used before the bank)
+ expert bank: 1,680 slots × 1,634,304 B                      2,618 MiB   measured
+ KV cache + DeltaNet state, 65,737 tokens, bf16              1,335 MiB   set (1,400,000,000 B)
+ activations, CUDA-graph pools, CPU-path buffers               ~29 MiB   derived
+ free at the peak                                           49–63 MiB    measured, 7 boots
+```
+
+How the bank size was found: boot with stress requests that reach the worst moments (full 1,024-token prefill
+chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt), read the free memory at the peak from the
+allocator's counters (`APARETO_MEMORY_STATS`) and NVML, and add slots until about 50 MiB remain. The two agreed to
+the MiB; vLLM's own startup profile is far more pessimistic and is not used as a limit (as on SM120).
+
+The free memory varies between boots, not within a run: the allocator's reserved peak stays at its level after
+startup (the KV cache is reserved at boot, the CUDA-graph pools are fixed after capture), and both 8-hour flip24 runs
+ended with the 61.1 MiB they had after the first request. Over 7 boots with 1,680 slots the minimum was 49.1 to 63.1
+MiB. The launcher stops the server when the sampled NVML peak passes the addressable memory minus
+`gpu_margin_bytes` (`scripts/serve_bank.py`), so the margin has to sit below that spread: with 50 MiB one boot was
+stopped at 49.1 MiB; the profile uses 40 MiB.
+
+The KV cache of this model, in vLLM's layout: ten pools, each shared by one full-attention layer and three DeltaNet
+layers, in blocks of 1,114,112 B (the DeltaNet state's size). DeltaNet takes one block per layer and request at any
+length; full attention holds 544 tokens per block in bf16. So the KV bytes are (3 + ⌈context / 544⌉) × 10 ×
+1,114,112: 735.3 MB at 33,737 tokens (measured), 1,381.5 MB at 65,737. An FP8 KV cache for the full-attention
+layers only (the DeltaNet state stays bf16, its errors would accumulate) would hold 1,088 tokens per block: 713 MB at
+65,737 tokens, about 409 more bank slots (predicted, not measured; on sm_86 it also changes vLLM's attention backend).
+
+Host RAM: the host tier pins the whole Q4INT store (15.6 GiB); the server's peak was 21.4 to 21.5 GB.
+
+## 4. Verification
+
+All on this machine (**measured**). Before the benchmark ran:
+
+| gate | result |
+|---|---|
+| `tests/q4int/test_store.py` | round trip byte-exact; weights bit-equal to compressed-tensors (9 experts, two paths); 2,400 values; 3 experts × 40 layers read back from the built store |
+| `tests/q4int/test_kernels.py` | decode T = 1, 2, 3, 8 (bank, host records, absent, dropped picks) and prefill T = 17 to 1,024 within 4.4e-3 of float64; CUDA-graph replay equal to eager |
+| `tests/q4int/test_cpu_experts.py` | CPU kernel 1.8e-2, served protocol 1.25e-2 to 1.47e-2, GPU fallback ≤ 4.7e-3 |
+| `tests/check_rescue_log.py` (2 boots) | think agreement 0.99975 and 0.99981 with the rule (pass ≥ 0.999); no illegal rescue |
+| `tests/smoke_server.py --profile code-8gb-q4int` | all checks pass: refusals, serving, boot record, think selection at the budget with the reference's quota, refreshes |
+| memory, 3 boots | 53.1, 53.1 and 63.1 MiB free at the peak |
+
+After the backend descriptors and the request-lifecycle changes (the code of this page), with the 40 MiB margin:
+
+| gate | result |
+|---|---|
+| `tests/test_backends.py` | all 38 checks pass (descriptors, schema validation, isolated discovery, interface, layout check, CPU offsets) |
+| `tests/test_lifecycle.py` | all 26 checks pass |
+| `tests/test_quota.py`, `tests/check_bundles.py` | pass |
+| `tests/q4int/test_store.py`, `test_kernels.py`, `test_cpu_experts.py` | pass, with the same errors as before to the last digit |
+| `tests/smoke_server.py --profile code-8gb-q4int` (value-by-value boot record, per-layer quota on every selection and refresh, HTTP 400 refusals, a request served after them) | pass |
+| `tests/check_rescue_log.py` | think agreement 0.999914, answer 1.0; no illegal rescue |
+| memory | 49.1, 51.1 and 53.1 MiB free at the peak over 3 boots |
+
+The NVFP4 code was moved into `backends/nvfp4` without arithmetic changes and checked on this machine against the
+previous code: record layout, store bytes, engine state, every argument of the CUTLASS call, and the CPU-expert
+module (CPU kernel, served protocol, GPU fallback) are bitwise equal. Its GPU gates
+(`tests/nvfp4/test_cpu_experts.py`, `tests/smoke_server.py` on SM120) need an SM120 card and have not run on this
+code yet.
+
+## 5. LiveCodeBench v6: flip24 at budget 34%
+
+The 24 problems of `runners/lcb/flip24.json` ([RESULTS.md](RESULTS.md#other-budgets-24-problems)), budget 3,482
+(34%), seeds 42, 1234 and 4158, one fresh boot each, lighteval's task and Red Hat's sampling unchanged:
+
+```bash
+PROFILE=code-8gb-q4int bash runners/lcb/run_subset.sh 3482 42 <device>
+```
+
+The three runs, under `~/.apareto/results/lcb/` on the measuring machine. Seeds 42 and 1234 were started while the
+profile was still called `code-8gb-int4` and keep that name in their tags; the rename changed names only, not one
+line of arithmetic (backend, kernels, profile values are the same). Summarize them by naming the directories:
+
+| seed | run directory |
+|---|---|
+| 42 | `lcb_flip24_code-8gb-int4_b3482_s42_20261129T005717Z` |
+| 1234 | `lcb_flip24_code-8gb-int4_b3482_s1234_20261129T092006Z` |
+| 4158 | `lcb_flip24_code-8gb-q4int_b3482_s4158_<time>` |
+
+```bash
+~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py \
+    ~/.apareto/results/lcb/lcb_flip24_code-8gb-int4_b3482_s{42,1234}_* ~/.apareto/results/lcb/lcb_flip24_code-8gb-q4int_b3482_s4158_*
+```
+
+| seed | solved / 24 | trained (13) | held out (11) | router picks computed | rescued |
+|---|---|---|---|---|---|
+| 42 | 16 | 8 | 8 | 76.5% | 3.1% |
+| 1234 | 13 | 8 | 5 | 77.0% | 3.1% |
+| 4158 | not run yet | | | | |
+
+The NVFP4 reference at the same budget on an RTX 5070 Ti: 14, 10 and 12 solved (12.0 ± 2.0), 75.4% of picks
+computed; for the same seeds, 42 and 1234, it solved 14 and 10. Two seeds are two runs (**measured, 2 boots**,
+14.5 ± 2.1); the comparison waits for the third.
+
+Per seed 1234 (measured): 8 h 22 min; thinking decode 47.6 tokens/s median per request; no server error.
+Per seed 42 (measured): 8 h 20 min for the 24 problems; 13 of them thought past 60,000 tokens; the longest request
+decoded 62,634 tokens in 1,580 s (lighteval's timeout is 2,400 s); thinking decode 47.6 tokens/s median per request,
+the answer phase 50.8 tokens/s; no server error.
+
+### Does the prediction carry over? Router picks inside the keep-set (A/B/C/D)
+
+Measured before the serving work, with a separate probe on this checkpoint (stock transformers modules, experts
+dequantized exactly as compressed-tensors does; not this repository's server): 10 LiveCodeBench v6 problems in the
+benchmark's prompt format, 5 trained (3832, 3793, abc395_a, abc388_c, abc393_d) and 5 held out (3811, 3795,
+abc392_a, abc396_c, arc194_c); R\* features from one read forward over prompt and spacer; then 1,000 generated
+tokens per problem with **every expert available** (no keep-set), recording each token's 8 router picks and weights
+in all 40 layers. Recomputed from those raw records with `scripts/rstar_emit.py` and the shipped think bundle
+(**measured**, one run per problem). Per budget, the share of all (token, layer, pick) picks, and of their routing
+weight, that lies inside:
+
+- **A** the keep-set R\* predicts from the problem's own features;
+- **B** the prompt-independent keep-set (the bundle's prior, cut to the budget);
+- **C** the keep-set predicted for another problem (the next in the list above);
+- **D** the upper bound: per layer, the quota's number of experts this request picked most often.
+
+| budget | A picks / weight | B | C | D |
+|---|---|---|---|---|
+| 29% (2,970) | 64.7 / 69.0 | 64.1 / 68.6 | 62.3 / 66.7 | 80.4 / 83.0 |
+| 34% (3,482) | 70.6 / 74.6 | 69.7 / 74.1 | 68.1 / 72.2 | 84.7 / 87.0 |
+| 42% (4,301) | 78.1 / 81.4 | 77.3 / 81.1 | 75.9 / 79.5 | 89.9 / 91.6 |
+| 49% (5,018) | 83.5 / 86.1 | 82.5 / 85.6 | 81.5 / 84.4 | 93.2 / 94.4 |
+| 56% (5,734) | 87.7 / 89.7 | 86.9 / 89.4 | 85.9 / 88.2 | 95.6 / 96.5 |
+| 63% (6,451) | 91.2 / 92.6 | 90.4 / 92.3 | 89.7 / 91.4 | 97.3 / 97.9 |
+
+Split, at 34%: trained A 71.4 / 75.5, B 70.0 / 74.4, C 68.2 / 72.6, D 85.1 / 87.5; held out A 69.7 / 73.7,
+B 69.4 / 73.7, C 67.9 / 71.9, D 84.3 / 86.5. The other budgets show the same pattern.
+
+What it shows: A is above B and C at every budget, but only by about 1 point over B (0.3 on the held-out problems)
+and 2 to 2.5 over C; D is 14 to 6 points higher. On this checkpoint the prediction adds little beyond the
+prompt-independent prior, and most of the coverage comes from the prior itself. The same measurement on the NVFP4
+checkpoint, which would say whether this is a property of the transfer or of the prediction, is not available here;
+no pass mark is applied. Two differences from the served runs: here nothing is refreshed during the 1,000 tokens and
+nothing is rescued, while the flip24 runs refresh every 1,056 thinking tokens and rescue about 3% of the picks (76.5%
+of picks computed at 34%, seed 42).
+
+## 6. Differences from the reference, and what they mean
+
+| | here | reference |
+|---|---|---|
+| checkpoint | Q4INT W4A16 | NVFP4 |
+| keep-set on the GPU | 1,680 of 3,482; the rest and most rescues on the CPU | all (5,256 slots) |
+| arithmetic | GPU bf16 activations, CPU int8 | GPU FP4 activations, CPU int8 for rescues |
+| requests at once | 1 | up to 3 |
+| GPU margin | 40 MiB | 200 MiB |
+
+Budget, quota, R\* bundles, rescue rule, midrun, ladder, context, sampling and scoring are the same; the bundles
+are byte for byte those of the NVFP4 runs (`tests/check_bundles.py`). A difference in
+problems solved can therefore come from the checkpoint as well as from the run-to-run spread, which on these 24
+problems is larger than any budget effect measured on SM120 (RESULTS.md).
+
+## 7. Limits and next steps
+
+- One machine, one card. The bank size depends on the driver and what else holds the GPU; find it by booting
+  (§3).
+- Prefill streams every layer's experts from host RAM over PCIe; on a x4 Gen3 link a 1,024-token chunk takes a few
+  seconds. Small next to minutes of decode on this benchmark.
+- About half the keep-set runs on the CPU here, so the CPU kernel and its core count set the decode speed.
+- Not done yet: the token embedding in pinned host RAM (0.95 GiB, about 620 more bank slots, predicted); an FP8 KV
+  cache for the full-attention layers (§3); the NVFP4 GPU gates on SM120 after the backend move.

@@ -5,7 +5,7 @@
 
 Reads:
   <tag>_selection/selections.jsonl  per request: selection latency, midrun refreshes, think->answer swap, decode phases;
-                                    per decode epoch: the rescue counters
+                                    per decode epoch (or phase): the rescue counters
   <tag>_selection/startup_memory.json  (or the server log's startup line): bank, KV, VRAM budget
   <tag>_memory.jsonl                 GPU memory sampled during the run
   <tag>_server.log                   the scheduler's and the worker's pause and resume lines
@@ -59,8 +59,11 @@ def summarize(prefix):
              if r.get('kind') != 'midrun_swap' and isinstance(r.get('swap_seconds'), (int, float))]
     refreshes = [r['seconds'] for r in rows if r.get('kind') == 'midrun_swap' and isinstance(r.get('seconds'), (int, float))]
     rescue = None
+    # The rescue counters per decode stretch: one row per epoch from the concurrent engine (max_num_seqs > 1), one
+    # row per decode phase from the single-request engine.
+    kind = 'paged_decode_epoch' if any(r.get('kind') == 'paged_decode_epoch' for r in rows) else 'paged_decode'
     for row in rows:
-        counters = row.get('cpu_experts') if row.get('kind') == 'paged_decode_epoch' else None
+        counters = row.get('cpu_experts') if row.get('kind') == kind else None
         if counters:
             rescue = rescue or {'picks_gpu_computed': 0, 'rescued': 0, 'rescued_gpu': 0, 'cpu_pairs': 0, 'cpu_timeouts': 0}
             rescue['picks_gpu_computed'] += row.get('routed_terms', 0)

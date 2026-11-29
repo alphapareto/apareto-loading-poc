@@ -56,8 +56,8 @@ class BankRoutedExperts(RoutedExperts):
 
 
 # Measurement only: APARETO_CPUX_NUMERICS=<new file>[:steps] with --enforce-eager compares,
-# for every absent allowed (token, expert) of the first `steps` paged decode steps, today's GPU path (FP4
-# activations, zero-copy), the CPU kernel (int8 activations) and an fp64 reference from the same record.
+# for every absent allowed (token, expert) of the first `steps` paged decode steps, the backend's GPU path
+# (zero-copy), the CPU kernel (int8 activations) and an fp64 reference from the same record.
 _NUMERICS = None
 if os.environ.get('APARETO_CPUX_NUMERICS'):
     from .cpu_experts import NumericsProbe

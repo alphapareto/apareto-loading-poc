@@ -383,7 +383,7 @@ Up to, in tokens per second:
 |---|---|
 | selection replay: the research-code run's saved reads through this release's selector (175 requests, seed 42) | bit-identical: 175 static cuts, 175 first think keep-sets, 6,018 refreshes, 175 answer keep-sets |
 | per-layer quota at every budget 1..10,240 (`tests/test_quota.py`) | pass: exact sums, listed budgets reproduced, 10,240 = every expert |
-| CPU-expert and rescue kernels (`tests/test_cpu_experts.py`) | 19 of 19 pass |
+| CPU-expert and rescue kernels (`tests/nvfp4/test_cpu_experts.py`) | 19 of 19 pass |
 | rescue rule on a served run (`tests/check_rescue_log.py`, 6 problems, `--routing-log`) | pass: 99.990% (think) and 99.968% (answer) of token-layers match the rule exactly, 0 illegal rescues |
 | prompt parity: lighteval's 175 prompts, rendered by the server's chat template, vs the research-code runs' prompts | identical, token for token |
 | parameters: `--budget 4800`, `--max-num-seqs 1`, `--cpu-rescue off`, `--midrun-every 0`, `--ladder off` (`tests/smoke_server.py`) | each boots, serves and selects at its budget |
@@ -405,7 +405,7 @@ the verification code (now injected from outside the tree). These gates were rer
 |---|---|
 | selection replay (175 requests, seed 42) | bit-identical: 175 static cuts, 175 first think keep-sets, 6,018 refreshes, 175 answer keep-sets |
 | quota (`tests/test_quota.py`), bundle manifests (`tests/check_bundles.py`) | pass |
-| CPU-expert and rescue kernels (`tests/test_cpu_experts.py`, idle machine) | 19 of 19 pass (P1 timing p50 82.0 µs) |
+| CPU-expert and rescue kernels (`tests/nvfp4/test_cpu_experts.py`, idle machine) | 19 of 19 pass (P1 timing p50 82.0 µs) |
 | smoke (`tests/smoke_server.py`): default, and `--budget 4800`, `--max-num-seqs 1`, `--cpu-rescue off`, `--midrun-every 0`, `--ladder off` | each boots, serves, selects at its budget, refreshes on schedule |
 | refusals: thinking off, `select=false`, another budget, a raw prompt without the thinking-on generation prompt | each refused with an error; the server keeps serving |
 | audited serving run (6 problems, 3 at once, a forced pause every 1,024 tokens): dispatch | 83,304 of 83,304 per-step checks clean |

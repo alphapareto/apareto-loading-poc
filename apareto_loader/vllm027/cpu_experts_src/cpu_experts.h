@@ -25,9 +25,11 @@ struct Resp {
     float norm[PMAX];                   // per pair: L2 norm of the expert's own output (before the routing weight)
 };
 
-// Record field offsets in bytes (layer store layout, apareto_loader/layer_store.py).
+// Record field offsets in bytes (layer store layout), in the expert backend's CPU_OFFSET_FIELDS order
+// (apareto_loader/backends); f[0] is always w13, the field whose host address the ring is given.
+constexpr int MAX_FIELDS = 8;
 struct Offsets {
-    int64_t w13, s13, w2, s2, g13, g2;
+    int64_t f[MAX_FIELDS];
 };
 
 // Device counters, read by stats(): index meaning.

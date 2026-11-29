@@ -128,7 +128,9 @@ class BankWorker(Worker):
         startup = {'read': 'rollback_spacer', 'spacer_token_ids': list(self.spacer.spacer),
                    'spacer_state_scratch_bytes': self.spacer.scratch_bytes, 'engine': 'bank',
                    'load_report': model.apareto_load_report,
-                   'think': self._think_record(), 'midrun': self.midrun_record}
+                   'think': self._think_record(), 'midrun': self.midrun_record,
+                   'ladder': self.config.ladder,
+                   'max_num_seqs': self.vllm_config.scheduler_config.max_num_seqs}
         with (directory / 'startup.json').open('x') as output:
             json.dump(startup, output)
         self.selection_log = (directory / 'selections.jsonl').open('x')
@@ -156,14 +158,20 @@ class BankWorker(Worker):
             self.profile = {'directory': Path(directory), 'pending': sorted(int(c) for c in contexts.split(',')),
                             'active': None, 'steps': 0}
         self.memory_snapshots = None
-        if os.environ.get('APARETO_MEMORY_SNAPSHOT'):
-            # Measurement only (APARETO_MEMORY_SNAPSHOT=<new directory>): the allocator records every GPU allocation's
-            # stack from here on; at the end of each of the first 3 requests the live allocations are dumped
-            # (torch.cuda.memory._dump_snapshot) and the allocator's counters appended to stats.jsonl.
-            self.memory_snapshots = Path(os.environ['APARETO_MEMORY_SNAPSHOT'])
+        self.memory_history = False
+        if os.environ.get('APARETO_MEMORY_SNAPSHOT') or os.environ.get('APARETO_MEMORY_STATS'):
+            # Measurement only. APARETO_MEMORY_STATS=<new directory>: at the end of every request the allocator's
+            # counters (current and peak, allocated and reserved) and the device's free memory are appended to
+            # stats.jsonl. APARETO_MEMORY_SNAPSHOT=<new directory> does the same and also records every GPU
+            # allocation's stack from here on, dumping the live allocations at the end of each of the first 3
+            # requests (torch.cuda.memory._dump_snapshot); the history costs host RAM in proportion to the
+            # allocations made, so a long request can need many GiB.
+            self.memory_history = bool(os.environ.get('APARETO_MEMORY_SNAPSHOT'))
+            self.memory_snapshots = Path(os.environ.get('APARETO_MEMORY_SNAPSHOT') or os.environ['APARETO_MEMORY_STATS'])
             self.memory_snapshots.mkdir(exist_ok=False)
             self.memory_snapshot_count = 0
-            torch.cuda.memory._record_memory_history(max_entries=200000)
+            if self.memory_history:
+                torch.cuda.memory._record_memory_history(max_entries=200000)
         self.rows = self.vllm_config.scheduler_config.max_num_seqs
         self.states, self.slots, self.step_infos, self.row_requests = {}, {}, None, []
         if self.rows > 1:
@@ -313,7 +321,7 @@ class BankWorker(Worker):
                                               'reserved_bytes.all.current', 'reserved_bytes.all.peak')}}
         with (self.memory_snapshots / 'stats.jsonl').open('a') as output:
             output.write(json.dumps(row) + '\n')
-        if index < 3:
+        if self.memory_history and index < 3:
             torch.cuda.memory._dump_snapshot(str(self.memory_snapshots / f'snapshot_{index}.pickle'))
 
     def _attach_prediction_hook(self, model):
@@ -602,7 +610,7 @@ class BankWorker(Worker):
                 previous = state['keep']
                 host, tier, before = self.engine.loader.host, dict(self.engine.loader.host.stats), self.engine.loader.bytes
                 row.update(previous_keep_sha256=array_digest(previous), keep_sha256=array_digest(keep),
-                           added=int((keep & ~previous).sum()), dropped=int((previous & ~keep).sum()),
+                           keep_per_layer=keep.sum(axis=1).tolist(), added=int((keep & ~previous).sum()), dropped=int((previous & ~keep).sum()),
                            moved_from_static=int((keep & ~midrun['static_keep']).sum()))
                 swap = time.perf_counter()
                 if not self._decode_set(state, rid, keep, row):
@@ -768,6 +776,7 @@ class BankWorker(Worker):
                 masks['think'] = keep
         if not post:
             row['answer_only_experts'] = int((masks['answer'] & ~masks['think']).sum())
+        row['think_keep_per_layer'] = masks['think'].sum(axis=1).tolist()   # what the per-layer quota gate reads
         if self.engine.predicted is not None and self.think_selector is not None:
             row['early_recall'] = float((self.engine.predicted & masks['think']).sum() / masks['think'].sum())
         if not self._decode_set(state, request_id, masks['think'], row):

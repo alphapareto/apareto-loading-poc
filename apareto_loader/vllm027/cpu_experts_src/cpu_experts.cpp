@@ -1,7 +1,8 @@
 // Host side of CPU-served decode misses: the request/response slots in pinned mapped
-// memory, the server thread with its pinned worker pool, the AVX2 NVFP4 x Q8_0 expert kernel, and the torch bindings.
+// memory, the server thread with its pinned worker pool, and the torch bindings. The expert arithmetic is the expert
+// backend's (apareto_loader/backends/<name>/cpu_kernels/expert_cpu.h, on the include path of this build).
 //
-// The expert kernel (quant_q8, values32, hsum8, row_dot) is derived from Strata (github.com/Niko1221/Strata, src/kernels/cpu/nvfp4_avx2.cpp, MIT License) and ggml's NVFP4 x
+// The NVFP4 backend's expert kernel is derived from Strata (github.com/Niko1221/Strata, src/kernels/cpu/nvfp4_avx2.cpp, MIT License) and ggml's NVFP4 x
 // Q8_0 dot product (MIT License). It reads the layer store's records in place: w13 = [up; gate] packed E2M1 with
 // adjacent elements in one byte, block scales swizzled into 128x4 tiles, per-tensor global scales divided out.
 #include <torch/extension.h>
@@ -22,6 +23,10 @@
 #include <thread>
 #include <vector>
 #include "cpu_experts.h"
+#include "expert_cpu.h"
+#include "expert_backend.h"
+
+CPUX_CHECK_EXPERT_BACKEND();
 
 namespace cpux {
 
@@ -33,65 +38,17 @@ void launch_ring(cudaStream_t, int, int, const int32_t*, const float*, const boo
 void launch_finish(cudaStream_t, int, int, const int32_t*, const uint32_t*, const uint32_t*, int32_t*, uint64_t,
                    uint64_t, const Req*, const Resp*, Offsets, float*, void*, unsigned long long*, float*);
 
+static Offsets to_offsets(const std::vector<int64_t>& offsets) {
+    Offsets off{};
+    for (size_t i = 0; i < offsets.size(); ++i) off.f[i] = offsets[i];
+    return off;
+}
+
 // Idle threads keep spinning this long before yielding in short sleeps: longer than the decode pauses of a mask
 // refresh or probe (~0.2 s), so the first requests after one do not wait for a sleeping thread.
 constexpr int IDLE_SPIN_MS = 2000;
 
 #define CK(x) do { cudaError_t e_ = (x); if (e_ != cudaSuccess) throw std::runtime_error(std::string("CUDA ") + cudaGetErrorString(e_) + " at " #x); } while (0)
-
-// ---- the expert kernel ------------------------------------------------------------------------------------------
-static const int8_t kvalues_fp4[16] = {0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12};
-static float UE4M3[256];
-struct block_q8_0 { uint16_t d; int8_t qs[32]; };
-static inline float h2f(uint16_t h) { return _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128((int) h))); }
-static inline uint16_t f2h(float f) { return (uint16_t) _mm_extract_epi16(_mm_cvtps_ph(_mm_set_ss(f), 0), 0); }
-static inline size_t sw_off(int r, int c, int C) {
-    return ((size_t) ((r / 128) * (C / 4) + c / 4) * 32 + r % 32) * 16 + ((r % 128) / 32) * 4 + c % 4;
-}
-static void init_tables() {
-    for (int x = 0; x < 256; ++x) {
-        if (x == 0 || (x & 0x7F) == 0x7F) { UE4M3[x] = 0; continue; }
-        int e = (x >> 3) & 0xF, m = x & 7;
-        float v = 0.5f * (e == 0 ? m * std::ldexp(1.f, -9) : (1.f + m / 8.f) * std::ldexp(1.f, e - 7));
-        UE4M3[x] = (x & 0x80) ? -v : v;
-    }
-}
-static void quant_q8(const float* x, int n, block_q8_0* y, float* dy) {
-    for (int b = 0; b < n / 32; ++b) {
-        float amax = 0; for (int i = 0; i < 32; ++i) amax = std::max(amax, std::fabs(x[b * 32 + i]));
-        float d = amax / 127.f, id = d ? 1.f / d : 0.f; y[b].d = f2h(d);
-        for (int i = 0; i < 32; ++i) y[b].qs[i] = (int8_t) std::lrintf(x[b * 32 + i] * id);
-        dy[b] = h2f(y[b].d);
-    }
-}
-static inline __m256i values32(const uint8_t* qs, const __m128i kv) {
-    const __m128i q = _mm_loadu_si128((const __m128i*) qs), m4 = _mm_set1_epi8(0x0F);
-    const __m128i lo = _mm_shuffle_epi8(kv, _mm_and_si128(q, m4));
-    const __m128i hi = _mm_shuffle_epi8(kv, _mm_and_si128(_mm_srli_epi16(q, 4), m4));
-    return _mm256_set_m128i(_mm_unpackhi_epi8(lo, hi), _mm_unpacklo_epi8(lo, hi));
-}
-static inline float hsum8(__m256 x) {
-    __m128 r = _mm_add_ps(_mm256_extractf128_ps(x, 1), _mm256_castps256_ps128(x));
-    r = _mm_add_ps(r, _mm_movehl_ps(r, r)); r = _mm_add_ss(r, _mm_movehdup_ps(r)); return _mm_cvtss_f32(r);
-}
-// One weight row (C = row length / 16 scale columns, nb = row length / 64) against one Q8_0 activation vector.
-static inline float row_dot(const uint8_t* row, const uint8_t* scales, int r, int C, int nb, const block_q8_0* y, const float* dy) {
-    const __m128i kv = _mm_loadu_si128((const __m128i*) kvalues_fp4); const __m256i ones = _mm256_set1_epi16(1);
-    __m256 acc = _mm256_setzero_ps();
-    for (int ib = 0; ib < nb; ++ib) {
-        const uint8_t* qs = row + 32 * ib; const uint8_t* d = scales + sw_off(r, 4 * ib, C);
-        const __m256i v01 = values32(qs, kv), v23 = values32(qs + 16, kv);
-        const __m256i a01 = _mm256_sign_epi8(v01, v01), a23 = _mm256_sign_epi8(v23, v23);
-        const __m256 u01 = _mm256_set_m128(_mm_set1_ps(UE4M3[d[1]]), _mm_set1_ps(UE4M3[d[0]]));
-        const __m256 u23 = _mm256_set_m128(_mm_set1_ps(UE4M3[d[3]]), _mm_set1_ps(UE4M3[d[2]]));
-        const __m256i q01 = _mm256_loadu_si256((const __m256i*) y[2 * ib].qs), q23 = _mm256_loadu_si256((const __m256i*) y[2 * ib + 1].qs);
-        const __m256i p1 = _mm256_madd_epi16(_mm256_maddubs_epi16(a01, _mm256_sign_epi8(q01, v01)), ones);
-        const __m256i p2 = _mm256_madd_epi16(_mm256_maddubs_epi16(a23, _mm256_sign_epi8(q23, v23)), ones);
-        acc = _mm256_fmadd_ps(_mm256_mul_ps(u01, _mm256_set1_ps(dy[2 * ib])), _mm256_cvtepi32_ps(p1), acc);
-        acc = _mm256_fmadd_ps(_mm256_mul_ps(u23, _mm256_set1_ps(dy[2 * ib + 1])), _mm256_cvtepi32_ps(p2), acc);
-    }
-    return hsum8(acc);
-}
 
 // ---- a pinned spinning worker pool --------------------------------------------------------------------------------
 // The caller is worker 0. A job is a function of (begin, end) over [0, items), split statically across workers.
@@ -170,9 +127,9 @@ struct State {
     std::mutex norm_lock; float norm_sq[PMAX];
     std::atomic<unsigned long long> served_requests{0}, served_pairs{0}, served_experts{0}, stale{0}, compute_ns{0};
     // compute scratch (server thread only)
-    block_q8_0 qx[TMAX][HIDDEN / 32]; float dx[TMAX][HIDDEN / 32];
+    cpux_arith::XH qx[TMAX];
     float ff_host[PMAX][TMAX][MIDDLE];
-    block_q8_0 qf[PMAX][TMAX][MIDDLE / 32]; float df[PMAX][TMAX][MIDDLE / 32];
+    cpux_arith::XM qf[PMAX][TMAX];
 };
 static std::unique_ptr<State> S;
 
@@ -194,41 +151,51 @@ static bool serve(const Req& r, Resp& o, uint32_t seq) {
         int e = of_pair[p]; rows_of[e][nrows[e]] = r.tok[p]; pair_of[e][nrows[e]] = p; w_of[e][nrows[e]++] = r.scale[p];
     }
     for (int p = 0; p < pairs; ++p) s.norm_sq[p] = 0.f;
-    for (int t = 0; t < tokens; ++t) quant_q8(r.hidden[t], HIDDEN, s.qx[t], s.dx[t]);
+    for (int t = 0; t < tokens; ++t) cpux_arith::quant_hidden(r.hidden[t], s.qx[t]);
     const Offsets off = s.off;
-    s.pool->parallel(nexp * MIDDLE, [&](int a, int b) {
+    constexpr int RB = cpux_arith::ROW_BLOCK;
+    // A work item is a block of RB rows of one expert (the backend's choice: a block that reads its record in long
+    // contiguous runs), computed for every token row that named the expert.
+    const int blocks13 = MIDDLE / RB;
+    s.pool->parallel(nexp * blocks13, [&](int a, int b) {
+        float g[TMAX * RB], u[TMAX * RB];
+        const cpux_arith::XH* q[TMAX];
         for (int i = a; i < b; ++i) {
-            const int e = i / MIDDLE, row = i % MIDDLE;
+            const int e = i / blocks13, row0 = (i % blocks13) * RB;
             const uint8_t* R = (const uint8_t*) r.record[experts[e]];
-            float g13; memcpy(&g13, R + off.g13, 4);
-            for (int j = 0; j < nrows[e]; ++j) {
-                const int t = rows_of[e][j];
-                float g = row_dot(R + off.w13 + (size_t) (MIDDLE + row) * (HIDDEN / 2), R + off.s13, MIDDLE + row,
-                                  HIDDEN / 16, HIDDEN / 64, s.qx[t], s.dx[t]) / g13;
-                float u = row_dot(R + off.w13 + (size_t) row * (HIDDEN / 2), R + off.s13, row, HIDDEN / 16, HIDDEN / 64,
-                                  s.qx[t], s.dx[t]) / g13;
-                s.ff_host[e][j][row] = g / (1.f + std::exp(-g)) * u;
-            }
+            for (int j = 0; j < nrows[e]; ++j) q[j] = &s.qx[rows_of[e][j]];
+            cpux_arith::gate_up(R, off, row0, RB, nrows[e], q, g, u);
+            for (int j = 0; j < nrows[e]; ++j)
+                for (int k = 0; k < RB; ++k) {
+                    const float gv = g[j * RB + k], uv = u[j * RB + k];
+                    s.ff_host[e][j][row0 + k] = gv / (1.f + std::exp(-gv)) * uv;
+                }
         }
     });
     if (((const volatile Req&) r).seq != seq) return false;
     for (int e = 0; e < nexp; ++e)
-        for (int j = 0; j < nrows[e]; ++j) quant_q8(s.ff_host[e][j], MIDDLE, s.qf[e][j], s.df[e][j]);
-    s.pool->parallel(HIDDEN, [&](int a, int b) {
+        for (int j = 0; j < nrows[e]; ++j) cpux_arith::quant_middle(s.ff_host[e][j], s.qf[e][j]);
+    s.pool->parallel(HIDDEN / RB, [&](int a, int b) {
         float sq[PMAX] = {0};
-        for (int row = a; row < b; ++row) {
-            float acc[TMAX] = {0};
+        static thread_local float v[PMAX][TMAX * RB];
+        const cpux_arith::XM* q[TMAX];
+        for (int blk = a; blk < b; ++blk) {
+            const int row0 = blk * RB;
             for (int e = 0; e < nexp; ++e) {
                 const uint8_t* R = (const uint8_t*) r.record[experts[e]];
-                float g2; memcpy(&g2, R + off.g2, 4);
-                for (int j = 0; j < nrows[e]; ++j) {
-                    const float v = row_dot(R + off.w2 + (size_t) row * (MIDDLE / 2), R + off.s2, row,
-                                            MIDDLE / 16, MIDDLE / 64, s.qf[e][j], s.df[e][j]) / g2;
-                    acc[rows_of[e][j]] += w_of[e][j] * v;
-                    sq[pair_of[e][j]] += v * v;
-                }
+                for (int j = 0; j < nrows[e]; ++j) q[j] = &s.qf[e][j];
+                cpux_arith::down(R, off, row0, RB, nrows[e], q, v[e]);
             }
-            for (int t = 0; t < tokens; ++t) o.out[t][row] = acc[t];
+            for (int k = 0; k < RB; ++k) {
+                float acc[TMAX] = {0};
+                for (int e = 0; e < nexp; ++e)
+                    for (int j = 0; j < nrows[e]; ++j) {
+                        const float val = v[e][j * RB + k];
+                        acc[rows_of[e][j]] += w_of[e][j] * val;
+                        sq[pair_of[e][j]] += val * val;
+                    }
+                for (int t = 0; t < tokens; ++t) o.out[t][row0 + k] = acc[t];
+            }
         }
         std::lock_guard<std::mutex> hold(s.norm_lock);
         for (int p = 0; p < pairs; ++p) s.norm_sq[p] += sq[p];
@@ -270,13 +237,14 @@ static void server_loop() {
 static void start(int layers, std::vector<int64_t> offsets, std::vector<int64_t> cores, double timeout_us,
                   double per_pair_us, int64_t device, bool absent_cpu, double rescue_x, std::vector<int64_t> rescue_caps) {
     if (S) throw std::runtime_error("cpu experts already started");
-    if (offsets.size() != 6 || cores.empty()) throw std::runtime_error("offsets: 6 values; cores: at least one");
+    if (offsets.empty() || offsets.size() > (size_t) MAX_FIELDS || cores.empty())
+        throw std::runtime_error("offsets: 1 to 8 values (the backend's CPU_OFFSET_FIELDS); cores: at least one");
     if (layers > 255) throw std::runtime_error("the doorbell carries the layer in 8 bits");
-    init_tables();
+    cpux_arith::init();
     S = std::make_unique<State>();
     State& s = *S;
     s.layers = layers;
-    s.off = Offsets{offsets[0], offsets[1], offsets[2], offsets[3], offsets[4], offsets[5]};
+    s.off = to_offsets(offsets);
     s.timeout_ns = (uint64_t) (timeout_us * 1000.0);
     s.per_pair_ns = (uint64_t) (per_pair_us * 1000.0);
     CK(cudaHostAlloc((void**) &s.req, sizeof(Req) * layers, cudaHostAllocMapped));
@@ -353,7 +321,7 @@ static void ring(int64_t layer, torch::Tensor logical, torch::Tensor weights, to
                 (int) routed.numel(), table.data_ptr<int32_t>(), host_w13.data_ptr<int64_t>(),
                 hidden.data_ptr(), routed.data_ptr<int32_t>(), gpu_ids.data_ptr<int32_t>(), gpu_scales.data_ptr<float>(),
                 cpu_ids.data_ptr<int32_t>(), cpu_scales.data_ptr<float>(), s.dreq, s.ddoorbell, (uint32_t*) s.seq.data_ptr<int32_t>(), s.nreq.data_ptr<int32_t>(),
-                s.enabled.data_ptr<int32_t>(), s.off.w13, (unsigned long long*) s.counters.data_ptr<int64_t>(),
+                s.enabled.data_ptr<int32_t>(), s.off.f[0], (unsigned long long*) s.counters.data_ptr<int64_t>(),
                 s.absent_cpu, s.rescue_live.data_ptr<int32_t>(), s.rescue_x, s.rescue_caps.data_ptr<int32_t>(), rescue_w13.data_ptr<int64_t>(),
                 rescue_gain.data_ptr<float>(), rescue_gain.numel() == table.numel() ? 0 : (int) table.numel(),
                 s.norms.data_ptr<float>());
@@ -389,22 +357,27 @@ static std::vector<double> request(int64_t layer) {
 
 // Test hook: compute one expert for one token row on the CPU exactly as the server does (record = host address).
 static torch::Tensor expert(int64_t record, torch::Tensor x, std::vector<int64_t> offsets, int64_t threads_unused) {
-    init_tables();
+    cpux_arith::init();
     TORCH_CHECK(x.scalar_type() == torch::kFloat32 && x.is_contiguous() && x.numel() == HIDDEN);
-    Offsets off{offsets[0], offsets[1], offsets[2], offsets[3], offsets[4], offsets[5]};
+    TORCH_CHECK(!offsets.empty() && offsets.size() <= (size_t) MAX_FIELDS);
+    const Offsets off = to_offsets(offsets);
     const uint8_t* R = (const uint8_t*) record;
-    block_q8_0 qx[HIDDEN / 32], qf[MIDDLE / 32]; float dx[HIDDEN / 32], df[MIDDLE / 32], ff[MIDDLE];
-    quant_q8(x.data_ptr<float>(), HIDDEN, qx, dx);
-    float g13, g2; memcpy(&g13, R + off.g13, 4); memcpy(&g2, R + off.g2, 4);
-    for (int row = 0; row < MIDDLE; ++row) {
-        float g = row_dot(R + off.w13 + (size_t) (MIDDLE + row) * (HIDDEN / 2), R + off.s13, MIDDLE + row, HIDDEN / 16, HIDDEN / 64, qx, dx) / g13;
-        float u = row_dot(R + off.w13 + (size_t) row * (HIDDEN / 2), R + off.s13, row, HIDDEN / 16, HIDDEN / 64, qx, dx) / g13;
-        ff[row] = g / (1.f + std::exp(-g)) * u;
+    constexpr int RB = cpux_arith::ROW_BLOCK;
+    static cpux_arith::XH qx; static cpux_arith::XM qf;
+    float ff[MIDDLE], g[RB], u[RB], v[RB];
+    cpux_arith::quant_hidden(x.data_ptr<float>(), qx);
+    const cpux_arith::XH* q[1] = {&qx};
+    for (int row0 = 0; row0 < MIDDLE; row0 += RB) {
+        cpux_arith::gate_up(R, off, row0, RB, 1, q, g, u);
+        for (int k = 0; k < RB; ++k) ff[row0 + k] = g[k] / (1.f + std::exp(-g[k])) * u[k];
     }
-    quant_q8(ff, MIDDLE, qf, df);
+    cpux_arith::quant_middle(ff, qf);
+    const cpux_arith::XM* qm[1] = {&qf};
     auto out = torch::empty({HIDDEN}, torch::kFloat32);
-    for (int row = 0; row < HIDDEN; ++row)
-        out.data_ptr<float>()[row] = row_dot(R + off.w2 + (size_t) row * (MIDDLE / 2), R + off.s2, row, MIDDLE / 16, MIDDLE / 64, qf, df) / g2;
+    for (int row0 = 0; row0 < HIDDEN; row0 += RB) {
+        cpux_arith::down(R, off, row0, RB, 1, qm, v);
+        for (int k = 0; k < RB; ++k) out.data_ptr<float>()[row0 + k] = v[k];
+    }
     return out;
 }
 

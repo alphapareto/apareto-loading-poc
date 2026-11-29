@@ -23,8 +23,16 @@ LiveCodeBench v6.
 
 ```
 apareto_loader/            core library: config, store and layer store, bank, selector adapter, taps, think mode
-apareto_loader/vllm027/    the vLLM 0.27 plugin: loader, model, worker, scheduler, middleware, MoE kernels, nudging (ladder)
-  cpu_experts_src/         C++/CUDA sources for the CPU-served experts of the rescue (JIT-built on first use)
+apareto_loader/backends/   what depends on the experts' weight format and GPU, behind one interface (base.py).
+                           Each backend has a descriptor (format.py: tensor names, dtypes, shapes, transform name;
+                           standard library only) and loads its kernels only when the server binds it
+  nvfp4/                   NVFP4 experts on SM120: record transform, FlashInfer MoE slot kernel (moe_slots.py),
+                           CPU-expert arithmetic (cpu_kernels/)
+  q4int/                    Q4INT experts on sm_80 and newer: record transform (int4_kr_v2), Triton kernels,
+                           CPU-expert arithmetic (cpu_kernels/)
+apareto_loader/vllm027/    the vLLM 0.27 plugin: loader, model, worker, scheduler, middleware, nudging (ladder)
+  cpu_experts_src/         C++/CUDA sources for the CPU-served experts of the rescue: server, ring, fallback structure;
+                           the arithmetic is the backend's (JIT-built on first use, per backend and GPU)
 config/                    profiles.json: server options and R* bundles of the code profile and its 16/12/8 GB variants; ladder.json: the nudging
                            ladder; vllm-0.27.1-stock.sha256: the reference stock-vLLM manifest
 scripts/                   entry points: server launcher, store builders, environment setup, run statistics
@@ -56,7 +64,7 @@ dependency and is never vendored or patched.
   classes by name (`--audit --worker-cls … --scheduler-cls …`); keep audit code out of the package.
 - Only thinking requests are served: the middleware and the worker refuse thinking-off, `select=false`,
   other-budget and unselectable requests with an error, and the server keeps serving.
-- The one kernel-level change, `vllm027/moe_slots.py`, JIT-builds its own FlashInfer module from patched
+- The one kernel-level change, `backends/nvfp4/moe_slots.py`, JIT-builds its own FlashInfer module from patched
   copies of three SM120 sources; stock FlashInfer is untouched.
 
 ## Rules
@@ -77,7 +85,9 @@ dependency and is never vendored or patched.
   refreshes and the `</think>` swap. Enforcement and residency checks stay on in production; the routing log is
   verification-only.
 - **The only checkpoint requirement is geometry: 40 layers × 256 experts.** Do not gate on checkpoint name,
-  quantization method or producer.
+  quantization method or producer. What is checked is the expert tensors themselves: a backend must recognise
+  them, and their names, dtypes and shapes must be exactly what its arithmetic reads (`backends/<name>/format.py`,
+  `tests/test_backends.py`). Anything else is refused, never converted or reinterpreted.
 - **Never write into an existing output path.** A new run gets a new tag; results are append-only.
 - **Flush per item.** Long generations write each row as it arrives; never buffer to the end.
 - **Separate correctness gates from benchmarks.** Gates are exact (dispatched experts ⊆ keep-set, peak memory,
@@ -89,7 +99,8 @@ dependency and is never vendored or patched.
 
 ## Hardware and environment
 
-- One SM120 GPU per server, default profile sized for 16 GB (developed on RTX 5070 Ti, measured on an i7-9700K / Z390 desktop, PCIe 3.0 x8); TP=1, PP=1, up to three requests decoding at
+- One GPU per server: SM120 for the NVFP4 backend (what the published results are measured on), compute
+  capability 8.0 or newer for the Q4INT backend (docs/Q4INT-RUNNING.md). Default profile sized for 16 GB (developed on RTX 5070 Ti, measured on an i7-9700K / Z390 desktop, PCIe 3.0 x8); TP=1, PP=1, up to three requests decoding at
   once per server.
 - Host RAM for the whole expert store (17 GiB pinned) and paused requests' KV (27 GiB free per server, docs/MEMORY.md); NVMe for
   the ~18 GB expert layer store built from the checkpoint by `scripts/build_layer_store.py`.
@@ -97,10 +108,23 @@ dependency and is never vendored or patched.
   vLLM, flashinfer, uv, tmp) in `$APARETO_HOME/cache`; venvs and run outputs live in `$APARETO_HOME` too, never in
   the tree. Servers expect it to be sourced.
 
+## Expert backends
+
+- Code that depends on the experts' weight format or on the GPU that computes them lives in
+  `apareto_loader/backends/<format>/` and nowhere else; everything outside `backends/` is shared and never branches
+  on the format. A backend is named for its weight format and declares the GPUs it runs on in code.
+- The backend is chosen once at boot from the checkpoint's expert tensors (never its name), checked against the
+  GPU and against the layer store's transform, and bound: the bank engine calls its methods directly.
+
 ## Code and comment style
 
 - Comments explain the code in front of the reader and stand on their own. No references to tickets, run
   ids, private documents, dates, people or decision logs.
+- Format knowledge (tensor suffixes, dtypes, scale conventions, record transforms, kernels) lives in
+  `apareto_loader/backends/<name>/` only. Shared code asks the backend; it does not name a format.
+- A request can end at any point (finished, rejected, or dropped by its client while running, waiting or paused).
+  Per-request state is released in one place per component (`BankScheduler.forget`, `WorkerPause.finish`), safe to
+  call twice; new per-request state goes there too (`tests/test_lifecycle.py`).
 - Keep the plugin surface small: a new vLLM hook needs a line in the docs saying why.
 - Entry points live in `scripts/` and `runners/`; library code goes in `apareto_loader/` where tests can
   import it.
