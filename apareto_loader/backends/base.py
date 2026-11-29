@@ -48,8 +48,13 @@ REQUIRED = ("NAME", "GPU", "supports", "TRANSFORM", "FIELDS", "field_shapes", "k
             "dequant_host_record", "VLLM_MOE_BACKEND", "HOST_FIELDS", "CPU_OFFSET_FIELDS", "layer_constants", "Compute")
 
 
+COMPUTE_METHODS = ("fill_placeholder", "load_kernels", "kernel_name", "run", "published", "publish_host")
+
+
 def check(backend):
     missing = [name for name in REQUIRED if not hasattr(backend, name)]
+    if hasattr(backend, "Compute"):
+        missing += [f"Compute.{name}" for name in COMPUTE_METHODS if not hasattr(backend.Compute, name)]
     if missing:
         raise TypeError(f"Expert backend {getattr(backend, 'NAME', backend)} lacks {missing}")
     if backend.HOST_FIELDS[0] != "w13":
