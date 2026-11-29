@@ -220,7 +220,8 @@ as published needs 64k.
 ### An 8 GB sm_86 card with an int4 checkpoint
 
 Measured on an RTX 3070 Ti (8 GB, 7,840 MiB addressable, PCIe 3.0 x4) with an i5-6400 (4 cores) and 30 GiB of
-DDR4-2133, serving an int4 checkpoint (expert backend `int4`, [INSTALL.md](INSTALL.md#int4-checkpoints-on-other-gpus)):
+DDR4-2133, serving an int4 checkpoint (expert backend `int4`, [INSTALL.md](INSTALL.md#int4-checkpoints-on-other-gpus); the full
+account is [Q4INT-RUNNING.md](Q4INT-RUNNING.md)):
 
 ```bash
 export CUDA_DEVICE_ORDER=PCI_BUS_ID APARETO_MODEL=/path/to/int4-checkpoint APARETO_STORES=/path/to/stores

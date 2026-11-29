@@ -49,7 +49,8 @@ python3 scripts/serve.py --profile code-8gb-int4 --device 0
 ```
 
 `code-8gb-int4` is sized on an RTX 3070 Ti (8 GB, i5-6400 with 4 cores): 64k context, 1,680 expert slots, the CPU
-experts on 3 cores ([RUNNING.md](RUNNING.md#an-8-gb-sm86-card-with-an-int4-checkpoint)). On a machine with more than
+experts on 3 cores ([RUNNING.md](RUNNING.md#an-8-gb-sm86-card-with-an-int4-checkpoint); design choices, memory budget,
+verification and results in [Q4INT-RUNNING.md](Q4INT-RUNNING.md)). On a machine with more than
 one GPU model, set `CUDA_DEVICE_ORDER=PCI_BUS_ID` so CUDA's device numbers match `nvidia-smi`'s, which `--device` uses.
 
 ## Steps
