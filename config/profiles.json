@@ -109,7 +109,7 @@
     }
   },
   "code-8gb-q4int": {
-    "description": "Q4INT checkpoint (compressed-tensors pack-quantized, expert backend q4int) on an 8 GB sm_80+ card, sized on an RTX 3070 Ti with a 4-core CPU: budget 34% (3,482), one request at a time, the code profile's 65,737-token context with 16-bit KV. Keep-set experts outside GPU memory are computed on the CPU (3 cores, the fourth left to the server's own threads), with the code profiles' rescue rule. 1,680 bank slots leave 53 MiB free at the measured peak (full 1,024-token prefill chunks, midrun refreshes, the </think> swap, a 31k-token prompt), against a 50 MiB margin.",
+    "description": "Q4INT checkpoint (compressed-tensors pack-quantized, expert backend q4int) on an 8 GB sm_80+ card, sized on an RTX 3070 Ti with a 4-core CPU: budget 34% (3,482), one request at a time, the code profile's 65,737-token context with 16-bit KV. Keep-set experts outside GPU memory are computed on the CPU (3 cores, the fourth left to the server's own threads), with the code profiles' rescue rule. 1,680 bank slots leave 49 to 63 MiB free at the measured peak (full 1,024-token prefill chunks, midrun refreshes, the </think> swap, a 31k-token prompt; the spread is between boots, not within a run), against a 40 MiB margin.",
     "bundles": {
       "think_bundle": "code/think",
       "midrun_bundle": "code/midrun",
@@ -121,7 +121,7 @@
       "host_tier_gib": 17.0,
       "kv_cache_memory_bytes": 1400000000,
       "activation_reserve_bytes": 41000000,
-      "gpu_margin_bytes": 52428800,
+      "gpu_margin_bytes": 41943040,
       "max_num_seqs": 1,
       "max_model_len": 65737,
       "max_num_batched_tokens": 1024,
