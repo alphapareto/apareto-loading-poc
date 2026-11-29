@@ -43,6 +43,8 @@ docs/                      INSTALL, HOW-IT-WORKS, SELECTION, MEMORY, RUNNING, RE
 runners/lcb/               LiveCodeBench v6: Red Hat's lighteval recipe against the server
 tests/                     gates; each prints PASS/FAIL per check and exits nonzero on any failure
 artifacts/                 R* bundles (code/think, code/midrun, code/answer) — read-only inputs
+results/lcb_v6/            the benchmark runs' data: outcome per problem, counters, the model's outputs (append-only;
+                           runners/lcb/rescore.sh scores a run again)
 apareto_loader/paths.py    where everything that is not code or R* lives: $APARETO_HOME (default ~/.apareto) holds
                            the venvs, caches, results/, and by default the checkpoint and stores
 ```

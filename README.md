@@ -186,6 +186,10 @@ computed: `code-16gb-fast`, `code-12gb` and `code-8gb`
 Quality, speed and memory are reported in [docs/RESULTS.md](docs/RESULTS.md). Each figure is labeled measured
 (with its number of boots), predicted or assumed.
 
+The data behind the benchmark tables is in [results/lcb_v6](results/lcb_v6): every run's outcome per problem,
+and for this release's runs what the model wrote. `bash runners/lcb/rescore.sh <file>` scores a run again with
+lighteval, without a GPU.
+
 ## Documentation
 
 - [docs/INSTALL.md](docs/INSTALL.md): installation step by step, paths, R\* bundles, troubleshooting

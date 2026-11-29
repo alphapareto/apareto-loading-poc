@@ -313,6 +313,14 @@ The prompts, sampling, scoring and problem set are lighteval's. `-- --ladder off
 One seed takes 14 to 16 hours on one GPU (measured, three seeds, two servers sharing one 8-core host). Many of
 the 175 problems think for tens of thousands of tokens at about 45 tok/s per request, three at a time.
 
+### Scoring a published run again
+
+[results/lcb_v6](../results/lcb_v6) holds the model's outputs of this release's benchmark runs.
+`bash runners/lcb/rescore.sh results/lcb_v6/generations/b3482_s42.parquet` gives them to lighteval in place of
+generating: it needs the harness but no server and no GPU, and takes a few minutes. The score can differ from the
+original by one problem, since an answer close to LiveCodeBench's time limit can pass in one scoring and fail in
+the next ([results/lcb_v6/README.md](../results/lcb_v6/README.md)).
+
 ### A subset at other budgets
 
 `runners/lcb/flip24.json` lists 24 of the 175 problems: the ones whose outcome varied most between research-code

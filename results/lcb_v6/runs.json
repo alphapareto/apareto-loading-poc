@@ -1,0 +1,944 @@
+{
+ "benchmark": "LiveCodeBench v6 (livecodebench/code_generation_lite, release_v6), lighteval 6f0f351, pass@1",
+ "runs": [
+  {
+   "name": "research_dense_s42",
+   "problems": "all 175",
+   "budget": null,
+   "seed": 42,
+   "code": "research code, all experts, no nudging",
+   "solved": 133,
+   "solved_trained": 62,
+   "solved_held_out": 71,
+   "of": 175,
+   "generations": null
+  },
+  {
+   "name": "research_dense_s1234",
+   "problems": "all 175",
+   "budget": null,
+   "seed": 1234,
+   "code": "research code, all experts, no nudging",
+   "solved": 131,
+   "solved_trained": 62,
+   "solved_held_out": 69,
+   "of": 175,
+   "generations": null
+  },
+  {
+   "name": "research_dense_s4158",
+   "problems": "all 175",
+   "budget": null,
+   "seed": 4158,
+   "code": "research code, all experts, no nudging",
+   "solved": 125,
+   "solved_trained": 57,
+   "solved_held_out": 68,
+   "of": 175,
+   "generations": null
+  },
+  {
+   "name": "research_b5018_s42",
+   "problems": "all 175",
+   "budget": 5018,
+   "seed": 42,
+   "code": "research code",
+   "solved": 133,
+   "solved_trained": 60,
+   "solved_held_out": 73,
+   "of": 175,
+   "generations": null
+  },
+  {
+   "name": "research_b5018_s1234",
+   "problems": "all 175",
+   "budget": 5018,
+   "seed": 1234,
+   "code": "research code",
+   "solved": 133,
+   "solved_trained": 63,
+   "solved_held_out": 70,
+   "of": 175,
+   "generations": null
+  },
+  {
+   "name": "research_b5018_s4158",
+   "problems": "all 175",
+   "budget": 5018,
+   "seed": 4158,
+   "code": "research code",
+   "solved": 125,
+   "solved_trained": 54,
+   "solved_held_out": 71,
+   "of": 175,
+   "generations": null
+  },
+  {
+   "name": "b5018_s42",
+   "tag": "lcb_s42_20261124T225835Z",
+   "problems": "all 175",
+   "budget": 5018,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 129,
+   "solved_trained": 59,
+   "solved_held_out": 70,
+   "of": 175,
+   "generated_tokens": 6712829,
+   "thinking_tokens": 6489056,
+   "answer_tokens": 223773,
+   "requests_ended_by_hard_nudge": 43,
+   "requests_cut_off_at_cap": 21,
+   "picks_outside_keep_set": 0.165,
+   "picks_rescued": 0.0195,
+   "picks_dropped": 0.1455,
+   "rescues_on_gpu": 0.269,
+   "cpu_rescues_taken_over_by_gpu": 5213,
+   "gpu_peak_gib": [
+    15.181
+   ],
+   "host_peak_gib": [
+    null
+   ],
+   "pauses": [
+    197
+   ],
+   "generations": "generations/b5018_s42.parquet"
+  },
+  {
+   "name": "b5018_s1234",
+   "tag": "lcb_s1234_20261124T225835Z",
+   "problems": "all 175",
+   "budget": 5018,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 129,
+   "solved_trained": 60,
+   "solved_held_out": 69,
+   "of": 175,
+   "generated_tokens": 6496633,
+   "thinking_tokens": 6270300,
+   "answer_tokens": 226333,
+   "requests_ended_by_hard_nudge": 39,
+   "requests_cut_off_at_cap": 21,
+   "picks_outside_keep_set": 0.1665,
+   "picks_rescued": 0.0197,
+   "picks_dropped": 0.1468,
+   "rescues_on_gpu": 0.267,
+   "cpu_rescues_taken_over_by_gpu": 2650,
+   "gpu_peak_gib": [
+    15.167
+   ],
+   "host_peak_gib": [
+    null
+   ],
+   "pauses": [
+    186
+   ],
+   "generations": "generations/b5018_s1234.parquet"
+  },
+  {
+   "name": "b5018_s4158",
+   "tag": "lcb_s4158_20261125T132310Z",
+   "problems": "all 175",
+   "budget": 5018,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 124,
+   "solved_trained": 58,
+   "solved_held_out": 66,
+   "of": 175,
+   "generated_tokens": 6717699,
+   "thinking_tokens": 6501346,
+   "answer_tokens": 216353,
+   "requests_ended_by_hard_nudge": 51,
+   "requests_cut_off_at_cap": 25,
+   "picks_outside_keep_set": 0.1641,
+   "picks_rescued": 0.0193,
+   "picks_dropped": 0.1448,
+   "rescues_on_gpu": 0.266,
+   "cpu_rescues_taken_over_by_gpu": 294557,
+   "gpu_peak_gib": [
+    15.212
+   ],
+   "host_peak_gib": [
+    null
+   ],
+   "pauses": [
+    194
+   ],
+   "generations": "generations/b5018_s4158.parquet"
+  },
+  {
+   "name": "b3482_s42",
+   "tag": "lcb_s42_20261128T190710Z",
+   "problems": "all 175",
+   "budget": 3482,
+   "seed": 42,
+   "code": "this release",
+   "servers": 2,
+   "solved": 133,
+   "solved_trained": 61,
+   "solved_held_out": 72,
+   "of": 175,
+   "generated_tokens": 6612791,
+   "thinking_tokens": 6390455,
+   "answer_tokens": 222336,
+   "requests_ended_by_hard_nudge": 43,
+   "requests_cut_off_at_cap": 23,
+   "picks_outside_keep_set": 0.2959,
+   "picks_rescued": 0.0328,
+   "picks_dropped": 0.2631,
+   "rescues_on_gpu": 0.634,
+   "cpu_rescues_taken_over_by_gpu": 2534,
+   "gpu_peak_gib": [
+    15.21,
+    15.208
+   ],
+   "host_peak_gib": [
+    26.168,
+    26.017
+   ],
+   "pauses": [
+    92,
+    100
+   ],
+   "generations": "generations/b3482_s42.parquet"
+  },
+  {
+   "name": "b3482_s1234",
+   "tag": "lcb_s1234_20261129T015108Z",
+   "problems": "all 175",
+   "budget": 3482,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 2,
+   "solved": 126,
+   "solved_trained": 57,
+   "solved_held_out": 69,
+   "of": 175,
+   "generated_tokens": 6529108,
+   "thinking_tokens": 6307426,
+   "answer_tokens": 221682,
+   "requests_ended_by_hard_nudge": 44,
+   "requests_cut_off_at_cap": 25,
+   "picks_outside_keep_set": 0.295,
+   "picks_rescued": 0.0327,
+   "picks_dropped": 0.2623,
+   "rescues_on_gpu": 0.635,
+   "cpu_rescues_taken_over_by_gpu": 1235,
+   "gpu_peak_gib": [
+    15.21,
+    15.208
+   ],
+   "host_peak_gib": [
+    26.317,
+    25.928
+   ],
+   "pauses": [
+    94,
+    91
+   ],
+   "generations": "generations/b3482_s1234.parquet"
+  },
+  {
+   "name": "b3482_s4158",
+   "tag": "lcb_s4158_20261129T082718Z",
+   "problems": "all 175",
+   "budget": 3482,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 2,
+   "solved": 127,
+   "solved_trained": 59,
+   "solved_held_out": 68,
+   "of": 175,
+   "generated_tokens": 6489839,
+   "thinking_tokens": 6278582,
+   "answer_tokens": 211257,
+   "requests_ended_by_hard_nudge": 43,
+   "requests_cut_off_at_cap": 22,
+   "picks_outside_keep_set": 0.2963,
+   "picks_rescued": 0.0328,
+   "picks_dropped": 0.2635,
+   "rescues_on_gpu": 0.632,
+   "cpu_rescues_taken_over_by_gpu": 2523,
+   "gpu_peak_gib": [
+    15.208,
+    15.21
+   ],
+   "host_peak_gib": [
+    26.067,
+    25.985
+   ],
+   "pauses": [
+    94,
+    86
+   ],
+   "generations": "generations/b3482_s4158.parquet"
+  },
+  {
+   "name": "flip24_b2970_s1234",
+   "tag": "flip24_b2970_s1234_20261127T222452Z",
+   "problems": "flip24",
+   "budget": 2970,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 7,
+   "solved_trained": 6,
+   "solved_held_out": 1,
+   "of": 24,
+   "generated_tokens": 1409876,
+   "thinking_tokens": 1356563,
+   "answer_tokens": 53313,
+   "requests_ended_by_hard_nudge": 14,
+   "requests_cut_off_at_cap": 8,
+   "picks_outside_keep_set": 0.3326,
+   "picks_rescued": 0.0386,
+   "picks_dropped": 0.294,
+   "rescues_on_gpu": 0.657,
+   "cpu_rescues_taken_over_by_gpu": 86,
+   "gpu_peak_gib": [
+    15.185
+   ],
+   "host_peak_gib": [
+    26.312
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b2970_s1234.parquet"
+  },
+  {
+   "name": "flip24_b2970_s4158",
+   "tag": "flip24_b2970_s4158_20261128T074409Z",
+   "problems": "flip24",
+   "budget": 2970,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 11,
+   "solved_trained": 7,
+   "solved_held_out": 4,
+   "of": 24,
+   "generated_tokens": 1375561,
+   "thinking_tokens": 1331333,
+   "answer_tokens": 44228,
+   "requests_ended_by_hard_nudge": 13,
+   "requests_cut_off_at_cap": 5,
+   "picks_outside_keep_set": 0.3371,
+   "picks_rescued": 0.0385,
+   "picks_dropped": 0.2986,
+   "rescues_on_gpu": 0.649,
+   "cpu_rescues_taken_over_by_gpu": 114,
+   "gpu_peak_gib": [
+    15.216
+   ],
+   "host_peak_gib": [
+    26.383
+   ],
+   "pauses": [
+    44
+   ],
+   "generations": "generations/flip24_b2970_s4158.parquet"
+  },
+  {
+   "name": "flip24_b2970_s42",
+   "tag": "flip24_b2970_s42_20261127T112559Z",
+   "problems": "flip24",
+   "budget": 2970,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 12,
+   "solved_trained": 6,
+   "solved_held_out": 6,
+   "of": 24,
+   "generated_tokens": 1322485,
+   "thinking_tokens": 1277273,
+   "answer_tokens": 45212,
+   "requests_ended_by_hard_nudge": 12,
+   "requests_cut_off_at_cap": 6,
+   "picks_outside_keep_set": 0.3366,
+   "picks_rescued": 0.0386,
+   "picks_dropped": 0.298,
+   "rescues_on_gpu": 0.651,
+   "cpu_rescues_taken_over_by_gpu": 318,
+   "gpu_peak_gib": [
+    15.185
+   ],
+   "host_peak_gib": [
+    25.916
+   ],
+   "pauses": [
+    43
+   ],
+   "generations": "generations/flip24_b2970_s42.parquet"
+  },
+  {
+   "name": "flip24_b3482_s1234",
+   "tag": "flip24_b3482_s1234_20261128T013306Z",
+   "problems": "flip24",
+   "budget": 3482,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 10,
+   "solved_trained": 7,
+   "solved_held_out": 3,
+   "of": 24,
+   "generated_tokens": 1381196,
+   "thinking_tokens": 1324879,
+   "answer_tokens": 56317,
+   "requests_ended_by_hard_nudge": 11,
+   "requests_cut_off_at_cap": 6,
+   "picks_outside_keep_set": 0.2841,
+   "picks_rescued": 0.0314,
+   "picks_dropped": 0.2527,
+   "rescues_on_gpu": 0.634,
+   "cpu_rescues_taken_over_by_gpu": 117,
+   "gpu_peak_gib": [
+    15.183
+   ],
+   "host_peak_gib": [
+    26.227
+   ],
+   "pauses": [
+    44
+   ],
+   "generations": "generations/flip24_b3482_s1234.parquet"
+  },
+  {
+   "name": "flip24_b3482_s4158",
+   "tag": "flip24_b3482_s4158_20261128T104542Z",
+   "problems": "flip24",
+   "budget": 3482,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 12,
+   "solved_trained": 5,
+   "solved_held_out": 7,
+   "of": 24,
+   "generated_tokens": 1379331,
+   "thinking_tokens": 1328906,
+   "answer_tokens": 50425,
+   "requests_ended_by_hard_nudge": 15,
+   "requests_cut_off_at_cap": 5,
+   "picks_outside_keep_set": 0.2715,
+   "picks_rescued": 0.0301,
+   "picks_dropped": 0.2414,
+   "rescues_on_gpu": 0.639,
+   "cpu_rescues_taken_over_by_gpu": 510,
+   "gpu_peak_gib": [
+    15.214
+   ],
+   "host_peak_gib": [
+    26.135
+   ],
+   "pauses": [
+    43
+   ],
+   "generations": "generations/flip24_b3482_s4158.parquet"
+  },
+  {
+   "name": "flip24_b3482_s42",
+   "tag": "flip24_b3482_s42_20261127T141956Z",
+   "problems": "flip24",
+   "budget": 3482,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 14,
+   "solved_trained": 11,
+   "solved_held_out": 3,
+   "of": 24,
+   "generated_tokens": 1421635,
+   "thinking_tokens": 1364371,
+   "answer_tokens": 57264,
+   "requests_ended_by_hard_nudge": 16,
+   "requests_cut_off_at_cap": 9,
+   "picks_outside_keep_set": 0.2747,
+   "picks_rescued": 0.0303,
+   "picks_dropped": 0.2444,
+   "rescues_on_gpu": 0.638,
+   "cpu_rescues_taken_over_by_gpu": 470,
+   "gpu_peak_gib": [
+    15.183
+   ],
+   "host_peak_gib": [
+    26.51
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b3482_s42.parquet"
+  },
+  {
+   "name": "flip24_b4301_s1234",
+   "tag": "flip24_b4301_s1234_20261128T043548Z",
+   "problems": "flip24",
+   "budget": 4301,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 10,
+   "solved_trained": 4,
+   "solved_held_out": 6,
+   "of": 24,
+   "generated_tokens": 1414129,
+   "thinking_tokens": 1357414,
+   "answer_tokens": 56715,
+   "requests_ended_by_hard_nudge": 14,
+   "requests_cut_off_at_cap": 9,
+   "picks_outside_keep_set": 0.2054,
+   "picks_rescued": 0.0229,
+   "picks_dropped": 0.1825,
+   "rescues_on_gpu": 0.556,
+   "cpu_rescues_taken_over_by_gpu": 98,
+   "gpu_peak_gib": [
+    15.179
+   ],
+   "host_peak_gib": [
+    25.852
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b4301_s1234.parquet"
+  },
+  {
+   "name": "flip24_b4301_s4158",
+   "tag": "flip24_b4301_s4158_20261128T122039Z",
+   "problems": "flip24",
+   "budget": 4301,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 13,
+   "solved_trained": 8,
+   "solved_held_out": 5,
+   "of": 24,
+   "generated_tokens": 1383737,
+   "thinking_tokens": 1342950,
+   "answer_tokens": 40787,
+   "requests_ended_by_hard_nudge": 15,
+   "requests_cut_off_at_cap": 4,
+   "picks_outside_keep_set": 0.2102,
+   "picks_rescued": 0.0232,
+   "picks_dropped": 0.187,
+   "rescues_on_gpu": 0.561,
+   "cpu_rescues_taken_over_by_gpu": 914,
+   "gpu_peak_gib": [
+    15.21
+   ],
+   "host_peak_gib": [
+    26.449
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b4301_s4158.parquet"
+  },
+  {
+   "name": "flip24_b4301_s42",
+   "tag": "flip24_b4301_s42_20261127T172930Z",
+   "problems": "flip24",
+   "budget": 4301,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 11,
+   "solved_trained": 5,
+   "solved_held_out": 6,
+   "of": 24,
+   "generated_tokens": 1385222,
+   "thinking_tokens": 1341071,
+   "answer_tokens": 44151,
+   "requests_ended_by_hard_nudge": 12,
+   "requests_cut_off_at_cap": 5,
+   "picks_outside_keep_set": 0.2085,
+   "picks_rescued": 0.0232,
+   "picks_dropped": 0.1854,
+   "rescues_on_gpu": 0.56,
+   "cpu_rescues_taken_over_by_gpu": 422,
+   "gpu_peak_gib": [
+    15.179
+   ],
+   "host_peak_gib": [
+    26.211
+   ],
+   "pauses": [
+    44
+   ],
+   "generations": "generations/flip24_b4301_s42.parquet"
+  },
+  {
+   "name": "flip24_b5018_s1234",
+   "tag": "flip24_b5018_s1234_20261128T134801Z",
+   "problems": "flip24",
+   "budget": 5018,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 8,
+   "solved_trained": 6,
+   "solved_held_out": 2,
+   "of": 24,
+   "generated_tokens": 1416650,
+   "thinking_tokens": 1340530,
+   "answer_tokens": 76120,
+   "requests_ended_by_hard_nudge": 14,
+   "requests_cut_off_at_cap": 11,
+   "picks_outside_keep_set": 0.1547,
+   "picks_rescued": 0.0184,
+   "picks_dropped": 0.1362,
+   "rescues_on_gpu": 0.246,
+   "cpu_rescues_taken_over_by_gpu": 363,
+   "gpu_peak_gib": [
+    15.21
+   ],
+   "host_peak_gib": [
+    26.12
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b5018_s1234.parquet"
+  },
+  {
+   "name": "flip24_b5018_s4158",
+   "tag": "flip24_b5018_s4158_20261128T152325Z",
+   "problems": "flip24",
+   "budget": 5018,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 11,
+   "solved_trained": 8,
+   "solved_held_out": 3,
+   "of": 24,
+   "generated_tokens": 1398200,
+   "thinking_tokens": 1344825,
+   "answer_tokens": 53375,
+   "requests_ended_by_hard_nudge": 15,
+   "requests_cut_off_at_cap": 8,
+   "picks_outside_keep_set": 0.1551,
+   "picks_rescued": 0.0183,
+   "picks_dropped": 0.1367,
+   "rescues_on_gpu": 0.252,
+   "cpu_rescues_taken_over_by_gpu": 963,
+   "gpu_peak_gib": [
+    15.21
+   ],
+   "host_peak_gib": [
+    26.197
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b5018_s4158.parquet"
+  },
+  {
+   "name": "flip24_b5018_s42",
+   "tag": "flip24_b5018_s42_20261127T191725Z",
+   "problems": "flip24",
+   "budget": 5018,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 11,
+   "solved_trained": 5,
+   "solved_held_out": 6,
+   "of": 24,
+   "generated_tokens": 1375203,
+   "thinking_tokens": 1324153,
+   "answer_tokens": 51050,
+   "requests_ended_by_hard_nudge": 15,
+   "requests_cut_off_at_cap": 7,
+   "picks_outside_keep_set": 0.1548,
+   "picks_rescued": 0.0184,
+   "picks_dropped": 0.1364,
+   "rescues_on_gpu": 0.252,
+   "cpu_rescues_taken_over_by_gpu": 208,
+   "gpu_peak_gib": [
+    15.21
+   ],
+   "host_peak_gib": [
+    26.514
+   ],
+   "pauses": [
+    44
+   ],
+   "generations": "generations/flip24_b5018_s42.parquet"
+  },
+  {
+   "name": "flip24_b5734_s1234",
+   "tag": "flip24_b5734_s1234_20261128T005102Z",
+   "problems": "flip24",
+   "budget": 5734,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 10,
+   "solved_trained": 6,
+   "solved_held_out": 4,
+   "of": 24,
+   "generated_tokens": 1455933,
+   "thinking_tokens": 1401657,
+   "answer_tokens": 54276,
+   "requests_ended_by_hard_nudge": 17,
+   "requests_cut_off_at_cap": 8,
+   "picks_outside_keep_set": 0.1144,
+   "picks_rescued": 0.0146,
+   "picks_dropped": 0.0998,
+   "rescues_on_gpu": 0.13,
+   "cpu_rescues_taken_over_by_gpu": 298,
+   "gpu_peak_gib": [
+    15.179
+   ],
+   "host_peak_gib": [
+    26.456
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b5734_s1234.parquet"
+  },
+  {
+   "name": "flip24_b5734_s4158",
+   "tag": "flip24_b5734_s4158_20261128T085054Z",
+   "problems": "flip24",
+   "budget": 5734,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 18,
+   "solved_trained": 9,
+   "solved_held_out": 9,
+   "of": 24,
+   "generated_tokens": 1370985,
+   "thinking_tokens": 1330155,
+   "answer_tokens": 40830,
+   "requests_ended_by_hard_nudge": 14,
+   "requests_cut_off_at_cap": 3,
+   "picks_outside_keep_set": 0.118,
+   "picks_rescued": 0.0149,
+   "picks_dropped": 0.103,
+   "rescues_on_gpu": 0.136,
+   "cpu_rescues_taken_over_by_gpu": 445,
+   "gpu_peak_gib": [
+    15.21
+   ],
+   "host_peak_gib": [
+    26.153
+   ],
+   "pauses": [
+    44
+   ],
+   "generations": "generations/flip24_b5734_s4158.parquet"
+  },
+  {
+   "name": "flip24_b5734_s42",
+   "tag": "flip24_b5734_s42_20261127T154256Z",
+   "problems": "flip24",
+   "budget": 5734,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 10,
+   "solved_trained": 7,
+   "solved_held_out": 3,
+   "of": 24,
+   "generated_tokens": 1387305,
+   "thinking_tokens": 1341926,
+   "answer_tokens": 45379,
+   "requests_ended_by_hard_nudge": 11,
+   "requests_cut_off_at_cap": 6,
+   "picks_outside_keep_set": 0.1158,
+   "picks_rescued": 0.0147,
+   "picks_dropped": 0.1011,
+   "rescues_on_gpu": 0.136,
+   "cpu_rescues_taken_over_by_gpu": 238,
+   "gpu_peak_gib": [
+    15.179
+   ],
+   "host_peak_gib": [
+    26.176
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b5734_s42.parquet"
+  },
+  {
+   "name": "flip24_b6451_s1234",
+   "tag": "flip24_b6451_s1234_20261127T203552Z",
+   "problems": "flip24",
+   "budget": 6451,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 12,
+   "solved_trained": 6,
+   "solved_held_out": 6,
+   "of": 24,
+   "generated_tokens": 1388720,
+   "thinking_tokens": 1345243,
+   "answer_tokens": 43477,
+   "requests_ended_by_hard_nudge": 14,
+   "requests_cut_off_at_cap": 4,
+   "picks_outside_keep_set": 0.0875,
+   "picks_rescued": 0.0122,
+   "picks_dropped": 0.0753,
+   "rescues_on_gpu": 0.113,
+   "cpu_rescues_taken_over_by_gpu": 381,
+   "gpu_peak_gib": [
+    15.181
+   ],
+   "host_peak_gib": [
+    26.245
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b6451_s1234.parquet"
+  },
+  {
+   "name": "flip24_b6451_s4158",
+   "tag": "flip24_b6451_s4158_20261128T043610Z",
+   "problems": "flip24",
+   "budget": 6451,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 10,
+   "solved_trained": 6,
+   "solved_held_out": 4,
+   "of": 24,
+   "generated_tokens": 1412202,
+   "thinking_tokens": 1367186,
+   "answer_tokens": 45016,
+   "requests_ended_by_hard_nudge": 15,
+   "requests_cut_off_at_cap": 4,
+   "picks_outside_keep_set": 0.084,
+   "picks_rescued": 0.0119,
+   "picks_dropped": 0.0721,
+   "rescues_on_gpu": 0.109,
+   "cpu_rescues_taken_over_by_gpu": 383,
+   "gpu_peak_gib": [
+    15.212
+   ],
+   "host_peak_gib": [
+    26.185
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b6451_s4158.parquet"
+  },
+  {
+   "name": "flip24_b6451_s42",
+   "tag": "flip24_b6451_s42_20261127T112559Z",
+   "problems": "flip24",
+   "budget": 6451,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 14,
+   "solved_trained": 10,
+   "solved_held_out": 4,
+   "of": 24,
+   "generated_tokens": 1385866,
+   "thinking_tokens": 1346107,
+   "answer_tokens": 39759,
+   "requests_ended_by_hard_nudge": 12,
+   "requests_cut_off_at_cap": 4,
+   "picks_outside_keep_set": 0.0874,
+   "picks_rescued": 0.0121,
+   "picks_dropped": 0.0752,
+   "rescues_on_gpu": 0.113,
+   "cpu_rescues_taken_over_by_gpu": 250,
+   "gpu_peak_gib": [
+    15.181
+   ],
+   "host_peak_gib": [
+    25.859
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b6451_s42.parquet"
+  },
+  {
+   "name": "flip24_b2048_s42",
+   "tag": "lcb_flip24_b2048_s42_20261129T150203Z",
+   "problems": "flip24",
+   "budget": 2048,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 8,
+   "solved_trained": 4,
+   "solved_held_out": 4,
+   "of": 24,
+   "generated_tokens": 1260933,
+   "thinking_tokens": 1206225,
+   "answer_tokens": 54708,
+   "requests_ended_by_hard_nudge": 9,
+   "requests_cut_off_at_cap": 3,
+   "picks_outside_keep_set": 0.4795,
+   "picks_rescued": 0.0582,
+   "picks_dropped": 0.4213,
+   "rescues_on_gpu": 0.657,
+   "cpu_rescues_taken_over_by_gpu": 1048,
+   "gpu_peak_gib": [
+    15.187
+   ],
+   "host_peak_gib": [
+    25.76
+   ],
+   "pauses": [
+    41
+   ],
+   "generations": "generations/flip24_b2048_s42.parquet"
+  },
+  {
+   "name": "flip24_b2458_s42",
+   "tag": "lcb_flip24_b2458_s42_20261129T150203Z",
+   "problems": "flip24",
+   "budget": 2458,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 14,
+   "solved_trained": 6,
+   "solved_held_out": 8,
+   "of": 24,
+   "generated_tokens": 1284661,
+   "thinking_tokens": 1239881,
+   "answer_tokens": 44780,
+   "requests_ended_by_hard_nudge": 10,
+   "requests_cut_off_at_cap": 5,
+   "picks_outside_keep_set": 0.3969,
+   "picks_rescued": 0.0468,
+   "picks_dropped": 0.3501,
+   "rescues_on_gpu": 0.658,
+   "cpu_rescues_taken_over_by_gpu": 2051,
+   "gpu_peak_gib": [
+    15.187
+   ],
+   "host_peak_gib": [
+    26.121
+   ],
+   "pauses": [
+    43
+   ],
+   "generations": "generations/flip24_b2458_s42.parquet"
+  }
+ ]
+}

@@ -21,6 +21,8 @@ your own measurement.
 
 ## How the numbers are produced
 
+- **Run data:** [results/lcb_v6](../results/lcb_v6) has every benchmark run's outcome per problem, its counters,
+  and for this release's runs the model's outputs, which `runners/lcb/rescore.sh` scores again with lighteval.
 - **Quality:** LiveCodeBench v6 pass@1 over its 175 problems, one fresh server boot per seed, seeds 42, 1234 and
   4158, reported per seed and as the mean.
 - **Speed** comes from the server's per-request records (`scripts/server_stats.py`): decode tokens per second
