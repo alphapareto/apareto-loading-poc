@@ -109,7 +109,7 @@
     }
   },
   "code-8gb-int4": {
-    "description": "int4 checkpoint (compressed-tensors pack-quantized, expert backend int4) on an 8 GB sm_80+ card, sized on an RTX 3070 Ti: budget 34% (3,482), one request at a time, the 8 GB profile's context. Bank slots: a first value while memory is measured. CPU-served experts and the rescue rule are not enabled yet (keep-set experts outside the bank are read from host RAM over PCIe), so this profile is for correctness smokes, not for benchmarks.",
+    "description": "int4 checkpoint (compressed-tensors pack-quantized, expert backend int4) on an 8 GB sm_80+ card, sized on an RTX 3070 Ti with a 4-core CPU: budget 34% (3,482), one request at a time, the code profile's 65,737-token context with 16-bit KV. Keep-set experts outside GPU memory are computed on the CPU (3 cores, the fourth left to the server's own threads), with the code profiles' rescue rule. 1,680 bank slots leave 53 MiB free at the measured peak (full 1,024-token prefill chunks, midrun refreshes, the </think> swap, a 31k-token prompt), against a 50 MiB margin.",
     "bundles": {
       "think_bundle": "code/think",
       "midrun_bundle": "code/midrun",
@@ -117,17 +117,19 @@
     },
     "server": {
       "budget": 3482,
-      "gpu_experts": 1500,
+      "gpu_experts": 1680,
       "host_tier_gib": 17.0,
-      "kv_cache_memory_bytes": 740000000,
-      "activation_reserve_bytes": 250000000,
-      "gpu_margin_bytes": 209715200,
+      "kv_cache_memory_bytes": 1400000000,
+      "activation_reserve_bytes": 41000000,
+      "gpu_margin_bytes": 52428800,
       "max_num_seqs": 1,
-      "max_model_len": 33737,
+      "max_model_len": 65737,
       "max_num_batched_tokens": 1024,
       "midrun_every": 1056,
       "midrun_weight": 0.5,
       "midrun_at_prefill": true,
+      "cpu_experts": "cores=auto:3,absent=cpu,admit=off",
+      "cpu_rescue": "x=0.00014,ax=0.12,gout=0.001,cap=1,phases=think+answer",
       "ladder": "config/ladder.json",
       "async_scheduling": true,
       "host": "127.0.0.1"
