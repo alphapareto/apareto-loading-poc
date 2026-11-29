@@ -38,12 +38,22 @@ own measurement.
 
 ## LiveCodeBench v6
 
+The method was measured twice, in two code bases:
+
+- **research code:** the code base the method was developed in. It is not part of this repository.
+- **this release:** a rewrite of it for publication.
+
+Both run the same mechanism: the same prediction networks, the same selection steps, the same rescue rule and
+the same nudging, on the same checkpoint, budget and seeds. They differ in the serving code around it and in the
+benchmark client. What was checked between the two is listed under
+[How to read the differences](#how-to-read-the-differences). The dense runs were made with the research code.
+
 Problems solved, of 175:
 
 | | seed 42 | seed 1234 | seed 4158 | mean |
 |---|---|---|---|---|
-| **dense**, no nudging, development harness (measured, 1 boot per seed) | 133 | 131 | 125 | 129.7 (74.1%) |
-| **masked + nudging**, development runs (measured, 1 boot per seed) | 133 | 133 | 125 | 130.3 (74.5%) |
+| **dense**, no nudging, research code (measured, 1 boot per seed) | 133 | 131 | 125 | 129.7 (74.1%) |
+| **masked + nudging**, research code (measured, 1 boot per seed) | 133 | 133 | 125 | 130.3 (74.5%) |
 | **masked + nudging**, this release with lighteval (measured, 1 boot per seed) | 129 | 129 | 124 | 127.3 (72.8%) |
 | Red Hat's published score (stock vLLM, whole model resident) | — | — | — | 74.67% |
 
@@ -68,16 +78,16 @@ same runs, split:
 |---|---|---|---|---|
 | **trained (70 problems)** | | | | |
 | dense | 62 | 62 | 57 | 60.3 (86.2%) |
-| masked + nudging, development | 60 | 63 | 54 | 59.0 (84.3%) |
+| masked + nudging, research code | 60 | 63 | 54 | 59.0 (84.3%) |
 | masked + nudging, this release | 59 | 60 | 58 | 59.0 (84.3%) |
 | **held out (105 problems)** | | | | |
 | dense | 71 | 69 | 68 | 69.3 (66.0%) |
-| masked + nudging, development | 73 | 70 | 71 | 71.3 (67.9%) |
+| masked + nudging, research code | 73 | 70 | 71 | 71.3 (67.9%) |
 | masked + nudging, this release | 70 | 69 | 66 | 68.3 (65.1%) |
 
 The two groups differ in difficulty (the held-out group has 54 hard problems of 105, the trained group 26 of 70),
 so compare masked with dense inside a group, not one group with the other. On the held-out problems masked decode
-is 1.0 problem below dense in the release and 2.0 above it in development; on the trained problems it is 1.3
+is 1.0 problem below dense in the release and 2.0 above it in the research code; on the trained problems it is 1.3
 below in both.
 
 ### What the rescue did
@@ -145,27 +155,27 @@ have not been broken down this way, and the masked configuration without nudging
 
 ### How to read the differences
 
-- The development runs used the same networks and the same selection code. The bundles shipped here store the
-  query-tower weights as 16-bit floats, where the development runs used 32-bit. Replaying the three development
+- The research-code runs used the same networks and the same selection code. The bundles shipped here store the
+  query-tower weights as 16-bit floats, where the research code used 32-bit. Replaying the three research-code
   runs' saved reads through this release gives the same keep-set in 19,442 of 19,483 selections (99.8%): every
   static cut, and all but 35 of 17,908 refreshes, 3 of 525 first think keep-sets and 3 of 525 answer keep-sets.
   On seed 42 the 14 that differ do so by 1 seat of 5,018 in 10 cases and by 41 to 50 seats in 4. With the 32-bit
   weights every one of the 19,483 is bit-identical.
-- Both development arms were scored with lighteval's LiveCodeBench scoring of the text after `</think>`. The
+- Both research-code arms were scored with lighteval's LiveCodeBench scoring of the text after `</think>`. The
   release row runs lighteval end to end against the release server. Its 525 answers were scored a second time on
   an idle host, and every outcome was the same.
-- Seed-to-seed spread is about 8 problems in each arm. The release is 3.0 problems per seed below the development
-  runs and 2.3 below dense. A permutation test over the six masked runs puts a gap of that size at 1.1 standard
+- Seed-to-seed spread is about 8 problems in each arm. The release is 3.0 problems per seed below the research-code
+  runs and 2.3 below dense. The six masked runs together average 128.8 problems, against 129.7 dense. A permutation test over the six masked runs puts a gap of that size at 1.1 standard
   deviations: three seeds cannot tell it from no difference, and cannot rule out a small real one.
-- Over the 175 problems, the release solved a problem more often than development on 16 and less often on 24.
+- Over the 175 problems, the release solved a problem more often than the research code on 16 and less often on 24.
 - The 64,000-token cap is hit equally often on both sides: on 21, 21 and 25 answers in the release, and 19, 25
-  and 23 in development.
+  and 23 in the research code.
 
 ## Other budgets (24 problems)
 
 The benchmark above is measured at one budget. To see how the score moves with the budget, 24 of the 175
 problems were run at six budgets from 29% to 63%, with seeds 42, 1234 and 4158: 18 runs, one boot each
-(**measured**). The 24 are the problems whose outcome varied most between development runs at 49%, 13 of them
+(**measured**). The 24 are the problems whose outcome varied most between research-code runs at 49%, 13 of them
 trained and 11 held out. They were chosen because a change in quality should show there first; they say nothing
 about the other 151 problems, and their solve rate (about half) is not the benchmark's.
 
@@ -263,11 +273,11 @@ Up to, in tokens per second:
 
 | gate | result |
 |---|---|
-| selection replay: the development run's saved reads through this release's selector (175 requests, seed 42) | bit-identical: 175 static cuts, 175 first think keep-sets, 6,018 refreshes, 175 answer keep-sets |
+| selection replay: the research-code run's saved reads through this release's selector (175 requests, seed 42) | bit-identical: 175 static cuts, 175 first think keep-sets, 6,018 refreshes, 175 answer keep-sets |
 | per-layer quota at every budget 1..10,240 (`tests/test_quota.py`) | pass: exact sums, listed budgets reproduced, 10,240 = every expert |
 | CPU-expert and rescue kernels (`tests/test_cpu_experts.py`) | 19 of 19 pass |
 | rescue rule on a served run (`tests/check_rescue_log.py`, 6 problems, `--routing-log`) | pass: 99.990% (think) and 99.968% (answer) of token-layers match the rule exactly, 0 illegal rescues |
-| prompt parity: lighteval's 175 prompts, rendered by the server's chat template, vs the development runs' prompts | identical, token for token |
+| prompt parity: lighteval's 175 prompts, rendered by the server's chat template, vs the research-code runs' prompts | identical, token for token |
 | parameters: `--budget 4800`, `--max-num-seqs 1`, `--cpu-rescue off`, `--midrun-every 0`, `--ladder off` (`tests/smoke_server.py`) | each boots, serves and selects at its budget |
 | peak GPU memory, 6-problem smoke | 15.18 GiB (NVML device total) |
 | audited serving run (6 problems, 3 decoding at once, a forced pause every 1,024 tokens, exact audits injected from outside the tree): dispatch | 92,454 of 92,454 per-step checks clean: every allowed pick ran with its own expert's weights (bank slot or pinned host record), every disallowed pick was dropped, every rescue was the rule's pick for that request |
@@ -302,7 +312,7 @@ already fit), the query-tower weights as 16-bit floats, and multi-turn KV reuse 
 
 | gate | result |
 |---|---|
-| selection replay, all three development seeds (525 requests), 32-bit tower weights | bit-identical: 525 static cuts, 525 first think keep-sets, 17,908 refreshes, 525 answer keep-sets |
+| selection replay, all three research-code seeds (525 requests), 32-bit tower weights | bit-identical: 525 static cuts, 525 first think keep-sets, 17,908 refreshes, 525 answer keep-sets |
 | the same replay with the shipped 16-bit tower weights | 19,442 of 19,483 keep-sets identical; 41 differ (35 refreshes, 3 first think keep-sets, 3 answer keep-sets) |
 | quota (`tests/test_quota.py`), bundle manifests (`tests/check_bundles.py`) | pass |
 | smoke (`tests/smoke_server.py`, defaults, 1 boot) | boots, serves, selects at 5,018, refreshes on schedule, refuses what it should |
@@ -341,7 +351,7 @@ experts do not fit. Both, up to, in tokens per second:
 
 ### Per-request detail (benchmarked setting)
 
-| | development run, seed 42 (measured, 1 boot) | this release, seeds 42 / 1234 / 4158 (measured, 3 boots) |
+| | research code, seed 42 (measured, 1 boot) | this release, seeds 42 / 1234 / 4158 (measured, 3 boots) |
 |---|---|---|
 | think decode tok/s per request, median | 43.4 | 45.3 / 47.0 / 41.2 |
 | answer decode tok/s per request, median | 70.1 | 53.5 / 50.3 / 50.1 |
@@ -350,7 +360,7 @@ experts do not fit. Both, up to, in tokens per second:
 | refresh (probe + read + load), median / p90 | 0.20 s / 0.23 s | 0.17 / 0.19 s, 0.17 / 0.19 s, 0.16 / 0.19 s |
 | peak GPU memory (NVML, device total) | 15.19 GiB | 15.18 / 15.17 / 15.21 GiB |
 
-All columns come from `scripts/server_stats.py` on each run's records, development's included. Answer phases are
+All columns come from `scripts/server_stats.py` on each run's records, the research code's included. Answer phases are
 short (median about 850 tokens), so a request's answer rate depends mostly on what the other two decoding requests
 are doing at that moment. The per-request median and the token-weighted rate move in opposite directions between
 the two harnesses. Seed 4158 shared its host with other GPU work for most of its run, which is the likely reason its

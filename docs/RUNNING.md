@@ -286,7 +286,7 @@ the 175 problems think for tens of thousands of tokens at about 45 tok/s per req
 
 ### A subset at other budgets
 
-`runners/lcb/flip24.json` lists 24 of the 175 problems: the ones whose outcome varied most between development
+`runners/lcb/flip24.json` lists 24 of the 175 problems: the ones whose outcome varied most between research-code
 runs at budget 5,018. [RESULTS.md](RESULTS.md#other-budgets-24-problems) reports them at six budgets.
 
 ```bash

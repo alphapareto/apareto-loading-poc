@@ -44,11 +44,16 @@ The results split the 175 problems in two:
 - **held out** (105 problems): the problem was kept out of the training data, on purpose. The predictor's output
   for these is a prediction about a prompt it has never seen.
 
-| problems solved (mean of 3 seeds) | all experts | predicted experts, budget 49% |
-|---|---|---|
-| **held out** (105 problems the predictor has never seen) | 69.3 (66.0%) | 68.3 (65.1%) |
-| trained (70 problems that were part of the training data) | 60.3 (86.2%) | 59.0 (84.3%) |
-| all 175 | 129.7 (74.1%) | 127.3 (72.8%) |
+| problems solved (mean of 3 seeds) | all experts (research code) | predicted experts, 49%, research code | predicted experts, 49%, this repository |
+|---|---|---|---|
+| **held out** (105 problems the predictor has never seen) | 69.3 (66.0%) | 71.3 (67.9%) | 68.3 (65.1%) |
+| trained (70 problems that were part of the training data) | 60.3 (86.2%) | 59.0 (84.3%) | 59.0 (84.3%) |
+| all 175 | 129.7 (74.1%) | 130.3 (74.5%) | 127.3 (72.8%) |
+
+The method was measured twice. The research code is the code base it was developed in; this repository is a
+rewrite of it for release. Both use the same prediction networks, the same selection steps, the same rescue rule
+and the same nudging, on the same checkpoint, budget and seeds. They differ in the serving code around them and
+in the benchmark client. The six runs at 49% average 128.8 problems, against 129.7 with all experts.
 
 The differences are inside the seed-to-seed spread of about 8 problems. The prediction holds on prompts the
 predictor has not seen as well as on those it has. [docs/RESULTS.md](docs/RESULTS.md) has every seed and how
