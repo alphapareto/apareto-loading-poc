@@ -137,7 +137,8 @@ set; each that takes a path refuses an existing one.
 | `APARETO_HOST_PHASES` | `1` | adds the host seconds of each phase between decode steps to every request's decode statistics (`phase_<name>`) |
 | `APARETO_STEP_TIMING` | a new file | per step, the host time in the worker's own code, in vLLM's model step, in sampling, and between steps |
 | `APARETO_PROFILE_DECODE` | `<new directory>:<context>,<context>,…` | the torch profiler records 20 decode steps at each context length and writes per-kernel CUDA time to `profile_<context>.txt` |
-| `APARETO_MEMORY_SNAPSHOT` | a new directory | dumps the live GPU allocations at the end of each of the first 3 requests |
+| `APARETO_MEMORY_SNAPSHOT` | a new directory | dumps the live GPU allocations at the end of each of the first 3 requests (records every allocation's stack: many GiB of host RAM on long requests) |
+| `APARETO_MEMORY_STATS` | a new directory | appends the allocator's current and peak counters and the device's free memory at the end of every request, without the allocation history |
 | `APARETO_CPUX_NUMERICS` | `<new file>[:steps]`, with `--enforce-eager` | compares the GPU path, the CPU kernel and a 64-bit reference for the experts computed outside GPU memory |
 
 ## Cards with 16, 12 and 8 GB

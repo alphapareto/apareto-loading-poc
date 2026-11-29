@@ -156,14 +156,20 @@ class BankWorker(Worker):
             self.profile = {'directory': Path(directory), 'pending': sorted(int(c) for c in contexts.split(',')),
                             'active': None, 'steps': 0}
         self.memory_snapshots = None
-        if os.environ.get('APARETO_MEMORY_SNAPSHOT'):
-            # Measurement only (APARETO_MEMORY_SNAPSHOT=<new directory>): the allocator records every GPU allocation's
-            # stack from here on; at the end of each of the first 3 requests the live allocations are dumped
-            # (torch.cuda.memory._dump_snapshot) and the allocator's counters appended to stats.jsonl.
-            self.memory_snapshots = Path(os.environ['APARETO_MEMORY_SNAPSHOT'])
+        self.memory_history = False
+        if os.environ.get('APARETO_MEMORY_SNAPSHOT') or os.environ.get('APARETO_MEMORY_STATS'):
+            # Measurement only. APARETO_MEMORY_STATS=<new directory>: at the end of every request the allocator's
+            # counters (current and peak, allocated and reserved) and the device's free memory are appended to
+            # stats.jsonl. APARETO_MEMORY_SNAPSHOT=<new directory> does the same and also records every GPU
+            # allocation's stack from here on, dumping the live allocations at the end of each of the first 3
+            # requests (torch.cuda.memory._dump_snapshot); the history costs host RAM in proportion to the
+            # allocations made, so a long request can need many GiB.
+            self.memory_history = bool(os.environ.get('APARETO_MEMORY_SNAPSHOT'))
+            self.memory_snapshots = Path(os.environ.get('APARETO_MEMORY_SNAPSHOT') or os.environ['APARETO_MEMORY_STATS'])
             self.memory_snapshots.mkdir(exist_ok=False)
             self.memory_snapshot_count = 0
-            torch.cuda.memory._record_memory_history(max_entries=200000)
+            if self.memory_history:
+                torch.cuda.memory._record_memory_history(max_entries=200000)
         self.rows = self.vllm_config.scheduler_config.max_num_seqs
         self.states, self.slots, self.step_infos, self.row_requests = {}, {}, None, []
         if self.rows > 1:
@@ -313,7 +319,7 @@ class BankWorker(Worker):
                                               'reserved_bytes.all.current', 'reserved_bytes.all.peak')}}
         with (self.memory_snapshots / 'stats.jsonl').open('a') as output:
             output.write(json.dumps(row) + '\n')
-        if index < 3:
+        if self.memory_history and index < 3:
             torch.cuda.memory._dump_snapshot(str(self.memory_snapshots / f'snapshot_{index}.pickle'))
 
     def _attach_prediction_hook(self, model):
