@@ -10,8 +10,9 @@ This release is a proof of concept for one claim, at the `code` profile's defaul
 > model on LiveCodeBench v6, both on problems the predictor was trained on and on held-out problems.
 
 The masked side runs with nudging ([HOW-IT-WORKS.md §5](HOW-IT-WORKS.md#5-nudging)); the dense
-side is the unmasked model without it. The claim holds at the profile's defaults only; any other setting is your
-own measurement.
+side is the unmasked model without it. The claim is made at the profile's defaults. One other budget, 34%, is
+measured on the whole benchmark as well ([below](#a-lower-budget-on-all-175-problems-34)); any other setting is
+your own measurement.
 
 ## How the numbers are produced
 
@@ -171,6 +172,66 @@ have not been broken down this way, and the masked configuration without nudging
 - The 64,000-token cap is hit equally often on both sides: on 21, 21 and 25 answers in the release, and 19, 25
   and 23 in the research code.
 
+## A lower budget on all 175 problems: 34%
+
+The whole benchmark was run once more with the keep-set cut to 3,482 of the 10,240 seats (34%), three seeds, one
+boot per seed and server (**measured**). Everything else is the `code` profile, including its 5,256 expert slots
+on the GPU: `SERVER_ARGS='--budget 3482' bash runners/lcb/run_multi.sh <seed> "0 1"`, the 175 requests spread
+over two servers on two GPUs.
+
+Problems solved, of 175, next to the runs at 49% and the dense runs from above:
+
+| | seed 42 | seed 1234 | seed 4158 | mean |
+|---|---|---|---|---|
+| dense, research code | 133 | 131 | 125 | 129.7 (74.1%) |
+| masked + nudging at 49%, research code | 133 | 133 | 125 | 130.3 (74.5%) |
+| masked + nudging at 49%, this release | 129 | 129 | 124 | 127.3 (72.8%) |
+| **masked + nudging at 34%, this release** | **133** | **126** | **127** | **128.7 (73.5%)** |
+
+Split into trained and held-out problems:
+
+| | seed 42 | seed 1234 | seed 4158 | mean |
+|---|---|---|---|---|
+| **trained (70 problems)** | | | | |
+| dense | 62 | 62 | 57 | 60.3 (86.2%) |
+| 49%, this release | 59 | 60 | 58 | 59.0 (84.3%) |
+| 34%, this release | 61 | 57 | 59 | 59.0 (84.3%) |
+| **held out (105 problems)** | | | | |
+| dense | 71 | 69 | 68 | 69.3 (66.0%) |
+| 49%, this release | 70 | 69 | 66 | 68.3 (65.1%) |
+| 34%, this release | 72 | 69 | 68 | 69.7 (66.3%) |
+
+What the keep-set and the rescue rule did at 34%, from the same counters as
+[above](#what-the-rescue-did), both servers of a seed together:
+
+| | seed 42 | seed 1234 | seed 4158 | 49%, for comparison |
+|---|---|---|---|---|
+| generated tokens | 6.61 million | 6.53 million | 6.49 million | 6.50 to 6.72 million |
+| picks outside the keep-set | 29.6% | 29.5% | 29.6% | 16.4 to 16.7% |
+| picks rescued | 3.28% (69.5 million) | 3.27% (68.4 million) | 3.28% (68.1 million) | 1.93 to 1.97% |
+| picks dropped | 26.3% | 26.2% | 26.4% | 14.5 to 14.7% |
+| picks computed | 73.7% | 73.8% | 73.6% | 85.3 to 85.5% |
+| rescues computed on the GPU / on the CPU | 63% / 37% | 63% / 37% | 63% / 37% | 27% / 73% |
+| CPU rescues the GPU took over after the time limit | 2,534 | 1,235 | 2,523 | 1,425 to 294,557 |
+| answers cut off at the 64,000-token cap | 23 | 25 | 22 | 21 to 25 |
+| requests that reached the hard nudge (60,000 thinking tokens) | 43 | 44 | 43 | see [above](#what-the-nudging-did) |
+| pauses, per server | 92 and 100 | 94 and 91 | 94 and 86 | see [above](#what-pausing-did) |
+| GPU memory peak | 15.21 GiB | 15.21 GiB | 15.21 GiB | 15.17 to 15.21 GiB |
+| host RAM peak, per server | 26.2 and 26.0 GiB | 26.3 and 25.9 GiB | 26.1 and 26.0 GiB | 26.3 and 26.6 GiB (clean-clone run) |
+| run time, two servers | 6 h 44 min | 6 h 36 min | 6 h 34 min | 7.1 h (clean-clone run) |
+
+- **The score does not move.** 128.7 at 34% lies between the two sets of runs at 49% (127.3 and 130.3) and one
+  problem below dense. All of these are inside the seed-to-seed spread of about 8 problems. The same holds for the
+  held-out problems taken alone.
+- **The model really runs on fewer experts.** At 34% a quarter of the router's picks are never computed (26.3%,
+  against 14.6% at 49%). The rescue rule restores 3.3% of the picks instead of 2.0%; it cannot do much more, since
+  it restores at most one pick per token and layer. The shares are of pick counts, not of routing weight.
+- **More of the rescues land on the GPU** (63% against 27%) because the bank has the same 5,256 slots for a smaller
+  keep-set, so more of the experts outside the keep-set are resident.
+- **What this does not show.** Memory and speed are those of the 49% profile: these runs kept its bank. Three
+  seeds cannot detect a difference of a few problems. No budget below 34% has been run on the whole benchmark;
+  the [24-problem runs](#other-budgets-24-problems) go down to 29%.
+
 ## Other budgets (24 problems)
 
 The benchmark above is measured at one budget. To see how the score moves with the budget, 24 of the 175
@@ -224,8 +285,8 @@ Every run, as problems solved of 24 (trained / held out):
   On these problems, dropping up to 30% of the router's picks did not change the score by more than the
   run-to-run noise.
 - **What this does not show.** Three seeds on 24 problems cannot detect a small effect. Problems that are stable
-  at 49% could start to fail at a lower budget, and this subset would not see it. Only 49% has a result on all
-  175 problems.
+  at 49% could start to fail at a lower budget, and this subset would not see it. Only 49% and 34% have a result
+  on all 175 problems.
 - **Settings.** Everything except `--budget` is the `code` profile, including its 5,256 expert slots on the GPU,
   so these runs measure the score at each budget, not the memory or speed of a smaller card. 2,970 is not a
   budget the bundles list; its per-layer quota comes from `interpolate_quota`

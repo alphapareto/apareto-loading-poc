@@ -55,6 +55,10 @@ rewrite of it for release. Both use the same prediction networks, the same selec
 and the same nudging, on the same checkpoint, budget and seeds. They differ in the serving code around them and
 in the benchmark client. The six runs at 49% average 128.8 problems, against 129.7 with all experts.
 
+**A third of the experts is enough on this benchmark.** With the budget set to 34% (3,482 experts), the same
+three seeds solve 128.7 of 175: 69.7 of the held-out and 59.0 of the trained problems. At that budget 26% of
+the router's picks are never computed, against 15% at 49%.
+
 The differences are inside the seed-to-seed spread of about 8 problems. The prediction holds on prompts the
 predictor has not seen as well as on those it has. [docs/RESULTS.md](docs/RESULTS.md) has every seed and how
 the numbers were produced.
