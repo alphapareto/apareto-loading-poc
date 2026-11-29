@@ -75,11 +75,14 @@ class SchedulerPause:
         paused, give back blocks taken for a resume that will not happen, and withdraw instructions not yet sent.
         The worker drops its host pages when it sees the request among the finished ones. Safe to call repeatedly
         and for requests that were never paused."""
-        self.paused.pop(rid, None)
+        held = self.paused.pop(rid, None)
         taken = self.resuming.pop(rid, None)
         if taken is not None:
             self.pool.free_blocks([b for group in taken[1] for b in group])
         self.ops = [op for op in self.ops if op[1] != rid]
+        if held is not None or taken is not None:
+            print('APARETO pause-forgotten ' + json.dumps({'request_id': rid, 'held': held, 'paused': sorted(self.paused),
+                                                           'resume_blocks_returned': taken is not None}), flush=True)
 
     def computed_blocks(self, request):
         rid = request.request_id
