@@ -67,44 +67,78 @@ static inline void quant_middle(const float* f, XM& o) { quant<MIDDLE>(f, o); }
 
 // Rows [r0, r0 + ROW_BLOCK) of a matrix stored group-major: W [G, N, 64] bytes, S [G, N] bf16, Z [G, N / 2] bytes.
 // out[j * ROW_BLOCK + r]: the row's dot with token j's activation.
+//
+// Eight rows at a time: each row's integer dot over the group (maddubs, then madd: 8 int32 lanes) is reduced with the
+// other seven rows' into one vector of 8 row sums, so the scale, the zero point and the conversion to float are
+// applied once per 8 rows, vectorized. The integers are exact and the same as row by row: per 16-bit lane maddubs
+// adds two products of a nibble (0..15) and an int8 activation (-127..127, quant() rounds |x| / d to at most 127),
+// at most 2 * 15 * 127 = 3,810 in magnitude, so it never saturates; four of them stay within +-15,240 < 32,767;
+// madd and the row reduction sum at most 128 products, |sum| <= 128 * 15 * 127 = 243,840, far inside int32.
+// Only the float summation order differs from a row-by-row loop.
+static_assert(ROW_BLOCK % 8 == 0, "rows are reduced eight at a time");
+// Every call covers whole blocks: both matrices' row counts are multiples of ROW_BLOCK.
+static_assert(MIDDLE % ROW_BLOCK == 0 && HIDDEN % ROW_BLOCK == 0, "a matrix is a whole number of row blocks");
+static inline __m256i row_sums8(const __m256i* s) {      // s[8]: 8 int32 lanes per row -> the 8 rows' sums
+    const __m256i a = _mm256_hadd_epi32(_mm256_hadd_epi32(s[0], s[1]), _mm256_hadd_epi32(s[2], s[3]));
+    const __m256i b = _mm256_hadd_epi32(_mm256_hadd_epi32(s[4], s[5]), _mm256_hadd_epi32(s[6], s[7]));
+    return _mm256_add_epi32(_mm256_permute2x128_si256(a, b, 0x20), _mm256_permute2x128_si256(a, b, 0x31));
+}
 template <int K>
 static inline void block(const uint8_t* W, const uint16_t* S, const uint8_t* Z, int N, int r0, int ntok,
                          const XQ<K>* const* x, float* out) {
-    constexpr int G = K / GROUP;
+    constexpr int G = K / GROUP, OCT = ROW_BLOCK / 8;
     const __m256i m4 = _mm256_set1_epi8(0x0F), ones = _mm256_set1_epi16(1);
-    alignas(32) static thread_local __m256 acc[TMAX][ROW_BLOCK];
-    static thread_local float accz[TMAX][ROW_BLOCK];
+    const __m128i m4s = _mm_set1_epi8(0x0F);
+    __m256 acc[TMAX][OCT], accz[TMAX][OCT];
     for (int j = 0; j < ntok; ++j)
-        for (int r = 0; r < ROW_BLOCK; ++r) { acc[j][r] = _mm256_setzero_ps(); accz[j][r] = 0.f; }
+        for (int o = 0; o < OCT; ++o) { acc[j][o] = _mm256_setzero_ps(); accz[j][o] = _mm256_setzero_ps(); }
     for (int g = 0; g < G; ++g) {
         const uint8_t* wg = W + ((size_t) g * N + r0) * 64;
         const uint16_t* sg = S + (size_t) g * N + r0;
-        const uint8_t* zg = Z + ((size_t) g * N + r0) / 2;
-        _mm_prefetch((const char*) (wg + (size_t) N * 64), _MM_HINT_T0);
+        const uint8_t* zg = Z + ((size_t) g * N + r0) / 2;    // r0 and N are even: row r0 is a low nibble
+        // The next group's run of these rows lies N * 64 bytes on, in another page, where the hardware prefetcher
+        // stops: it is fetched line by line while this group computes. One group ahead was measured on an i5-6400
+        // with DDR4-2133 only; another machine may want a different distance.
+        const uint8_t* next = g + 1 < G ? wg + (size_t) N * 64 : wg;
         __m256i q[TMAX][4];
-        float dg[TMAX], xsg[TMAX];
+        __m256 dg[TMAX], xsg[TMAX];
         for (int j = 0; j < ntok; ++j) {
             const int8_t* xq = x[j]->q + g * GROUP;
             for (int c = 0; c < 4; ++c) q[j][c] = _mm256_load_si256((const __m256i*) (xq + 32 * c));
-            dg[j] = x[j]->d[g]; xsg[j] = x[j]->xs[g];
+            dg[j] = _mm256_set1_ps(x[j]->d[g]); xsg[j] = _mm256_set1_ps(x[j]->xs[g]);
         }
-        for (int r = 0; r < ROW_BLOCK; ++r) {
-            const uint8_t* wr = wg + (size_t) r * 64;
-            const __m256i v0 = _mm256_loadu_si256((const __m256i*) wr), v1 = _mm256_loadu_si256((const __m256i*) (wr + 32));
-            const __m256i lo0 = _mm256_and_si256(v0, m4), hi0 = _mm256_and_si256(_mm256_srli_epi16(v0, 4), m4);
-            const __m256i lo1 = _mm256_and_si256(v1, m4), hi1 = _mm256_and_si256(_mm256_srli_epi16(v1, 4), m4);
-            const float sc = bf16_to_f(sg[r]);
-            const float zn = (float) ((zg[r / 2] >> ((r % 2) * 4)) & 0xF);
+        for (int o = 0; o < OCT; ++o) {
+            // the 8 rows' scales (bf16 -> f32) and zero points (two rows per byte, the even row in the low nibble)
+            const __m256 sv = _mm256_castsi256_ps(_mm256_slli_epi32(
+                _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i*) (sg + o * 8))), 16));
+            int32_t zb; memcpy(&zb, zg + o * 4, 4);
+            const __m128i zz = _mm_cvtsi32_si128(zb);
+            const __m256 zv = _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(
+                _mm_unpacklo_epi8(_mm_and_si128(zz, m4s), _mm_and_si128(_mm_srli_epi16(zz, 4), m4s))));
+            __m256i s[TMAX][8];
+            for (int k = 0; k < 8; ++k) {
+                const size_t row = (size_t) (o * 8 + k) * 64;
+                _mm_prefetch((const char*) (next + row), _MM_HINT_T0);
+                const __m256i v0 = _mm256_loadu_si256((const __m256i*) (wg + row));
+                const __m256i v1 = _mm256_loadu_si256((const __m256i*) (wg + row + 32));
+                const __m256i lo0 = _mm256_and_si256(v0, m4), hi0 = _mm256_and_si256(_mm256_srli_epi16(v0, 4), m4);
+                const __m256i lo1 = _mm256_and_si256(v1, m4), hi1 = _mm256_and_si256(_mm256_srli_epi16(v1, 4), m4);
+                for (int j = 0; j < ntok; ++j) {
+                    __m256i s16 = _mm256_add_epi16(_mm256_maddubs_epi16(lo0, q[j][0]), _mm256_maddubs_epi16(hi0, q[j][1]));
+                    s16 = _mm256_add_epi16(s16, _mm256_add_epi16(_mm256_maddubs_epi16(lo1, q[j][2]),
+                                                                 _mm256_maddubs_epi16(hi1, q[j][3])));
+                    s[j][k] = _mm256_madd_epi16(s16, ones);
+                }
+            }
+            const __m256 sz = _mm256_mul_ps(sv, zv);
             for (int j = 0; j < ntok; ++j) {
-                __m256i s16 = _mm256_add_epi16(_mm256_maddubs_epi16(lo0, q[j][0]), _mm256_maddubs_epi16(hi0, q[j][1]));
-                s16 = _mm256_add_epi16(s16, _mm256_add_epi16(_mm256_maddubs_epi16(lo1, q[j][2]), _mm256_maddubs_epi16(hi1, q[j][3])));
-                acc[j][r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_madd_epi16(s16, ones)), _mm256_set1_ps(sc * dg[j]), acc[j][r]);
-                accz[j][r] += sc * zn * xsg[j];
+                acc[j][o] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(row_sums8(s[j])), _mm256_mul_ps(sv, dg[j]), acc[j][o]);
+                accz[j][o] = _mm256_fmadd_ps(sz, xsg[j], accz[j][o]);
             }
         }
     }
     for (int j = 0; j < ntok; ++j)
-        for (int r = 0; r < ROW_BLOCK; ++r) out[j * ROW_BLOCK + r] = hsum8(acc[j][r]) - accz[j][r];
+        for (int o = 0; o < OCT; ++o) _mm256_storeu_ps(out + j * ROW_BLOCK + o * 8, _mm256_sub_ps(acc[j][o], accz[j][o]));
 }
 
 // w13 = [gate rows 0..M-1; up rows M..2M-1]
