@@ -154,8 +154,9 @@ The KV cache of this model, in vLLM's layout: ten pools, each shared by one full
 layers, in blocks of 1,114,112 B (the DeltaNet state's size). DeltaNet takes one block per layer and request at any
 length; full attention holds 544 tokens per block in bf16. So the KV bytes are (3 + ⌈context / 544⌉) × 10 ×
 1,114,112: 735.3 MB at 33,737 tokens (measured), 1,381.5 MB at 65,737. An FP8 KV cache for the full-attention
-layers only (the DeltaNet state stays bf16, its errors would accumulate) would hold 1,088 tokens per block: 713 MB at
-65,737 tokens, about 409 more bank slots (predicted, not measured; on sm_86 it also changes vLLM's attention backend).
+layers only (the DeltaNet state stays bf16, its errors would accumulate) holds 1,072 tokens per block in vLLM's
+layout: 65 blocks, 720 MB for 64k tokens (measured). On sm_86 it changes vLLM's attention backend to FlashInfer;
+with its workspace cut to 64 MiB the profile `code-8gb-q4int-fp8` fits 2,630 slots with two requests (§5).
 
 Host RAM: the host tier pins the whole Q4INT store (15.6 GiB) and, with embed_on_host, the embedding table
 (0.95 GiB); the server's peak was 22.6 GB (21.4 to 21.5 GB with the table on the GPU).
@@ -295,8 +296,48 @@ requests give 74.4 tokens/s in total, 22% more than one at a time with the same 
 request. Two parallel requests need about 40 MiB more GPU memory (more CUDA graphs and per-request buffers; 2,270
 slots instead of 2,300) and the pause arena in host RAM (server peak 25.3 GB). On flip24, where about half the
 requests think to around 60,000 tokens, two long requests exceed the shared 1.4 GB KV cache together, one is paused,
-and the time it waits counts against lighteval's 2,400 s timeout per request; this was not measured on whole
-problems.
+and the time it waits counts against lighteval's 2,400 s timeout per request. Measured on whole problems with the
+FP8 KV cache below.
+
+### FP8 KV cache, two requests at once: flip24, three seeds
+
+Profile `code-8gb-q4int-fp8`: `code-8gb-q4int` with the full-attention KV cache in FP8 (`kv_cache_dtype fp8`, 720 MB
+for 64k tokens; the DeltaNet state stays bf16), FlashInfer's workspace at 64 MiB instead of its 394 MiB default
+(vLLM picks FlashInfer for FP8 KV on sm_86), the freed memory as bank slots (2,630), and two requests decoding at
+once in the shared KV cache (`max_num_seqs 2`):
+
+```bash
+PROFILE=code-8gb-q4int-fp8 bash runners/lcb/run_subset.sh 3482 42 <device>
+```
+
+Gates on the boot before the seeds (**measured, 1 boot**): server pass, NVML minimum free 67.1 MiB; rescue on a
+2,898-token think, agreement 0.999819, 0 illegal rescues; smoke (refusals, quota, refreshes) pass. Before that,
+retrieval at 58,000 tokens of context (six planted codes, two prompts): 6/6 and 6/6 with FP8, the same as bf16.
+
+| seed | run directory | solved / 24 | trained (13) | held out (11) | router picks computed | wall time |
+|---|---|---|---|---|---|---|
+| 42 | `lcb_flip24_code-8gb-q4int-fp8_b3482_s42_20261129T233030Z` | 12 | 6 | 6 | 76.6% | 4 h 44 min |
+| 1234 | `lcb_flip24_code-8gb-q4int-fp8_b3482_s1234_20261130T041458Z` | 15 | 7 | 8 | 76.5% | 4 h 39 min |
+| 4158 | `lcb_flip24_code-8gb-q4int-fp8_b3482_s4158_20261130T085401Z` | 15 | 10 | 5 | 76.4% | 4 h 40 min |
+
+**14.0 ± 1.7** solved (**measured, 3 boots**). The bf16 seeds above: 16 and 13 (14.5 ± 2.1, 2 boots); the NVFP4
+reference: 12.0 ± 2.0. The spreads overlap; three seeds of 24 problems do not separate these. The bf16 seeds also
+differ in more than the KV dtype (1,680 slots, embedding on the GPU, the default CPU timeout, one request at a
+time), so no difference here can be put on FP8 alone.
+
+Speed, from vLLM's 10-second throughput samples (**measured, 3 boots**; no server error in any run):
+
+| seed | overall | two requests decoding | one request decoding | time with two | tokens generated | pauses |
+|---|---|---|---|---|---|---|
+| 42 | 82.9 tokens/s | 94.1 | 67.1 | 58% | 1.40 M | 23 |
+| 1234 | 83.3 tokens/s | 94.1 | 67.3 | 59% | 1.38 M | 23 |
+| 4158 | 82.5 tokens/s | 92.2 | 67.8 | 60% | 1.37 M | 21 |
+
+A seed takes about 4 h 40 min against 8 h 20 min for the bf16 seeds. One request alone decodes at about 67
+tokens/s, below the 78 measured at short context, because the requests are long (attention reads the whole KV cache
+of ten layers per token). Two long requests fill the shared 64k cache together about once per problem: one is
+paused with a median of about 20,600 tokens held (16,000 to 31,000), its KV copied to host RAM and back when space
+frees (5.8 GB each way per seed). None of the 72 requests hit lighteval's timeout.
 
 ### Does the prediction carry over? Router picks inside the keep-set (A/B/C/D)
 
@@ -357,6 +398,4 @@ problems is larger than any budget effect measured on SM120 (RESULTS.md).
   seconds. Small next to minutes of decode on this benchmark.
 - A third of the keep-set (half with the table on the GPU) runs on the CPU here, so the CPU kernel, its core count and
   the CPU path's timeout set the decode speed (§5).
-- Not done yet: parallel requests on whole flip24 problems (§5 measured them
-  on 2,000-token prefixes); an FP8 KV cache for the full-attention layers (§3); the NVFP4 GPU gates on SM120 after
-  the backend move.
+- Not done yet: the bf16 profile's third flip24 seed (4158); the NVFP4 GPU gates on SM120 after the backend move.
