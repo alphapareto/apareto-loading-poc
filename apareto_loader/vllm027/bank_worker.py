@@ -430,6 +430,7 @@ class BankWorker(Worker):
                 now = engine.cpu_experts.stats()
                 stats['cpu_experts'] = {k: now[k] - engine.cpu_stats_start[k] for k in now}
                 stats['absent_gpu_since_boot'] = now['absent_gpu']   # includes warm-up and graph capture
+                stats['absent_gpu_at_first_request'] = engine.absent_gpu_at_first_request
             rows.append(stats)
         for stats in rows:
             self.selection_log.write(json.dumps({'kind': 'paged_decode_epoch', 'requests': sorted(self.states),
@@ -454,6 +455,7 @@ class BankWorker(Worker):
                 now, start = self.engine.cpu_experts.stats(), self.engine.cpu_stats_start
                 stats['cpu_experts'] = {k: now[k] - start[k] for k in now}
                 stats['absent_gpu_since_boot'] = now['absent_gpu']   # includes warm-up and graph capture
+                stats['absent_gpu_at_first_request'] = self.engine.absent_gpu_at_first_request
             history, self.engine.decode_stats_history = self.engine.decode_stats_history, []
             if state is not None and stats is not None:
                 for index, phase in enumerate([*history, stats]):

@@ -126,6 +126,7 @@ class BankEngine(torch.nn.Module):
     admit = True             # paged decode: admit a step's misses into the bank between steps
     cpu_stats_start = None   # CPU-path counters at the start of the request's decode
     gpu_resident_only = False   # decide_gpu_host: paged decode's GPU expert kernel runs without host addresses
+    absent_gpu_at_first_request = None   # the CPU path's absent_gpu count when the first request's decode began
 
     def __init__(self, capacity, layout, backend, constants, max_tokens, device, layers=40, experts=256,
                  extra_slots=0, rows=1):
@@ -517,6 +518,10 @@ class BankEngine(torch.nn.Module):
                              'miss_layers': [0] * 9}
         if self.cpu_experts is not None:
             self.cpu_stats_start = self.cpu_experts.stats()
+            if self.absent_gpu_at_first_request is None:
+                # Boot's forwards (vLLM's warm-up and compile runs) carry many rows under keep slot 0 and hand
+                # absent picks to the GPU; they serve no request. Requests are judged from here on.
+                self.absent_gpu_at_first_request = self.cpu_stats_start['absent_gpu']
         return loaded, events
 
     def decide_gpu_host(self, max_rows):
