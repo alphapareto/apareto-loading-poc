@@ -54,7 +54,7 @@
   data; the other 105 were held out, on purpose. [RESULTS.md](RESULTS.md) reports the two groups separately.
 - **Two budgets are measured on the whole benchmark.** The budget is a free parameter, and the per-layer quota
   is interpolated between the budgets the bundles list. The default (5,018, 49%) and 3,482 (34%) have a result
-  on all 175 problems ([RESULTS.md](RESULTS.md#a-lower-budget-on-all-175-problems-34)); six budgets from 29% to
+  on all 175 problems ([RESULTS.md](RESULTS.md#a-lower-budget-on-all-175-problems-34)); thirteen budgets from 4% to
   63% were run on a 24-problem subset only ([RESULTS.md](RESULTS.md#other-budgets-24-problems)). The memory and
   speed figures are for the default budget.
 

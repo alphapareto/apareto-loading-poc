@@ -41,6 +41,8 @@ it keeps its score.
 
 LiveCodeBench v6, 175 problems, three seeds, run the way Red Hat evaluates the same checkpoint.
 
+![Problems solved per run: all experts, 49% and 34% of the experts, for all problems and split into trained and held out](docs/img/full_runs.png)
+
 The results split the 175 problems in two:
 
 - **trained** (70 problems): the problem was part of the predictor's training data.
@@ -84,6 +86,8 @@ pays off on mixed workloads, where one set cannot fit every request, is not meas
 [docs/RESULTS.md](docs/RESULTS.md#how-much-of-the-keep-set-is-prediction) has the measurement.
 
 ## What is predicted, and from what
+
+![One request from prompt to answer: prefill on every expert, a predicted keep-set for the reasoning that is refreshed every 1,056 tokens, and another for the answer](docs/img/request_timeline.png)
 
 - **Read:** 16 activations on 8 token positions: the key and value projections of 10
   attention layers (what goes into the KV cache) and the hidden stream entering 6 layers.
@@ -198,6 +202,8 @@ lighteval, without a GPU.
 - [docs/MEMORY.md](docs/MEMORY.md): GPU memory, host RAM and disk, item by item
 - [docs/RUNNING.md](docs/RUNNING.md): the server and its parameters, the benchmark runner, and the outputs
 - [docs/RESULTS.md](docs/RESULTS.md): what is measured, how, and the numbers
+- [docs/FEATURES.md](docs/FEATURES.md): the features around the method: nudging, KV-cache offloading, platform support, verification and benchmark tools
+- [docs/FLIP24.md](docs/FLIP24.md): the 24-problem subset of the budget study, and what it can and cannot show
 - [docs/LIMITS.md](docs/LIMITS.md): what this PoC does not do
 - [docs/Q4INT-RUNNING.md](docs/Q4INT-RUNNING.md): running without NVFP4, on a Q4INT checkpoint and a GPU of compute capability 8.0+ (measured on an 8 GB RTX 3070 Ti): design choices, memory, verification, results
 - [AGENTS.md](AGENTS.md): rules for working on the code

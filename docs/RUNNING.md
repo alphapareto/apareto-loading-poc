@@ -324,7 +324,7 @@ the next ([results/lcb_v6/README.md](../results/lcb_v6/README.md)).
 ### A subset at other budgets
 
 `runners/lcb/flip24.json` lists 24 of the 175 problems: the ones whose outcome varied most between research-code
-runs at budget 5,018. [RESULTS.md](RESULTS.md#other-budgets-24-problems) reports them at six budgets.
+runs at budget 5,018. [RESULTS.md](RESULTS.md#other-budgets-24-problems) reports them at thirteen budgets.
 
 ```bash
 bash runners/lcb/run_subset.sh 3482 42 0          # the 24 problems at budget 3,482, seed 42, GPU 0
@@ -343,5 +343,5 @@ argument names another list (a JSON file with `name` and `question_ids`), `PROFI
 the mean and standard deviation per budget, split into trained and held-out problems; it needs the harness's
 Python because it reads lighteval's details.
 
-One run of the 24 problems takes about 3 hours on one GPU (measured, 18 runs): they are among the longest of the
+One run of the 24 problems takes about 3 hours on one GPU (measured, 35 runs): they are among the longest of the
 benchmark, and about half of the requests think until the hard nudge at 60,000 tokens.

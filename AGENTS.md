@@ -38,8 +38,9 @@ config/                    profiles.json: server options and R* bundles of the c
 scripts/                   entry points: server launcher, store builders, environment setup, run statistics
   serve.py                 start the server for one profile (wraps serve_bank.py)
   rstar_emit.py            the R* reference implementation, with the per-layer quota — the contract (see Rules)
+  plot_results.py          draws the figures in docs/img from results/ (needs matplotlib)
 setup/                     one-time setup: install.sh (everything), build_stores.sh (expert stores)
-docs/                      INSTALL, HOW-IT-WORKS, SELECTION, MEMORY, RUNNING, RESULTS, LIMITS
+docs/                      INSTALL, HOW-IT-WORKS, SELECTION, MEMORY, RUNNING, FEATURES, RESULTS, FLIP24, LIMITS
 runners/lcb/               LiveCodeBench v6: Red Hat's lighteval recipe against the server
 tests/                     gates; each prints PASS/FAIL per check and exits nonzero on any failure
 artifacts/                 R* bundles (code/think, code/midrun, code/answer) — read-only inputs

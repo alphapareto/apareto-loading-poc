@@ -9,6 +9,8 @@ every expert resident, because any token can route to any of them. On a 16 GB ca
 
 ## 2. Phase-dependent residency
 
+![One request from prompt to answer: prefill on every expert, a predicted keep-set for the reasoning that is refreshed every 1,056 tokens, and another for the answer](img/request_timeline.png)
+
 Prefill and decode use the experts differently:
 
 | | prefill | decode |
@@ -76,6 +78,10 @@ At every layer the router picks 8 experts for a token. The picks that are in the
 the others are dropped. The rescue rule is the one exception: among the dropped picks of a token at a layer, the
 most important one is computed anyway, if it is important enough. So a token never loses more than it has to of
 the expert its router wanted most, and never gains more than one expert per layer from outside the keep-set.
+
+![One token at one layer: eight router picks by routing weight; four are in the keep-set and computed, the heaviest of the other four is rescued, three are dropped](img/rescue_rule.png)
+
+The figure is an example, not a measurement.
 
 **The rule.** For each decode token and layer, every dropped pick gets a score, the routing weight `w` the router
 gave it times a factor. The pick with the highest score is rescued if that score is above the threshold `x`; up
@@ -149,6 +155,8 @@ one. n\* never decreases during a request.
 
 **The ladder.**
 
+![The nudging ladder: the repetition a soft nudge needs falls from 100 tokens at 40,000 generated tokens to 50 at 55,000; at 60,000 the hard nudge closes the reasoning](img/nudging_ladder.png)
+
 | generated tokens | nudges when | writes |
 |---|---|---|
 | from 40,000 | n\* is at least 100 | soft nudge: `I will output` |
@@ -220,6 +228,10 @@ state. So the state is kept, not recomputed.
 
 **What happens instead.**
 
+![Three long requests and one KV cache: when the cache is full the most recently admitted request is paused, and it resumes when another has finished](img/pause_resume.png)
+
+The figure is an example, not a measurement.
+
 1. vLLM chooses the request to give way, by its own rule: the last one in its running list, which is the most
    recently admitted.
 2. Before its blocks are freed, the request's state is copied to pinned host RAM: the attention KV of every token
@@ -249,6 +261,8 @@ again and compared bit for bit with what was copied out ([RESULTS.md](RESULTS.md
 
 vLLM 0.27.1 is installed as a stock wheel and never modified. Every component is in `apareto_loader/vllm027/`,
 registered through the `vllm.general_plugins` entry point and selected by launcher flags:
+
+![Stock vLLM's API server, scheduler, GPU worker, model and sampling, and the component this project plugs into each](img/vllm_integration.png)
 
 | component | flag | role |
 |---|---|---|

@@ -9,6 +9,10 @@ What one server uses with the `code` profile: GPU memory, host RAM, and disk. Ev
 | host RAM | 26.6 GiB peak with three requests, 21.6 GiB with one | 27 GiB free for three requests (the launcher checks for 25); a 32 GB machine for one server |
 | disk | 43 GB (checkpoint, expert store, bundles) | about 90 GB while installing, 67 GB afterwards, including the environments |
 
+![GPU memory and host RAM of the code profile, item by item](img/memory_budget.png)
+
+The figure holds the numbers of the two tables below; host RAM is drawn at its highest measured peak.
+
 ## GPU memory
 
 A 16 GB card reports 15.92 GiB in total; the driver keeps 0.45 GiB, which leaves 15.47 GiB addressable.

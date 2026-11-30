@@ -21,6 +21,8 @@ your own measurement.
 
 ## How the numbers are produced
 
+- **Figures:** `python3 scripts/plot_results.py` draws every graph of the documentation from the data in
+  `results/` (it needs matplotlib, which nothing else here does).
 - **Run data:** [results/lcb_v6](../results/lcb_v6) has every benchmark run's outcome per problem, its counters,
   and for this release's runs the model's outputs, which `runners/lcb/rescore.sh` scores again with lighteval.
 - **Quality:** LiveCodeBench v6 pass@1 over its 175 problems, one fresh server boot per seed, seeds 42, 1234 and
@@ -237,15 +239,17 @@ What the keep-set and the rescue rule did at 34%, from the same counters as
   keep-set, so more of the experts outside the keep-set are resident.
 - **What this does not show.** Memory and speed are those of the 49% profile: these runs kept its bank. Three
   seeds cannot detect a difference of a few problems. No budget below 34% has been run on the whole benchmark;
-  the [24-problem runs](#other-budgets-24-problems) go down to 29%.
+  the [24-problem runs](#other-budgets-24-problems) go down to 16%.
 
 ## Other budgets (24 problems)
 
 The benchmark above is measured at one budget. To see how the score moves with the budget, 24 of the 175
-problems were run at six budgets from 29% to 63%, with seeds 42, 1234 and 4158: 18 runs, one boot each
-(**measured**). The 24 are the problems whose outcome varied most between research-code runs at 49%, 13 of them
+problems were run at nine budgets from 16% to 63%, with seeds 42, 1234 and 4158: 27 runs, one boot each
+(**measured**). To find where the score breaks down, four lower budgets were added afterwards: 12% and 8% with the
+three seeds, 6% and 4% with seed 42 only (8 more runs, **measured**). The 24 are the problems whose outcome varied most between research-code runs at 49%, 13 of them
 trained and 11 held out. They were chosen because a change in quality should show there first; they say nothing
-about the other 151 problems, and their solve rate (about half) is not the benchmark's.
+about the other 151 problems, and their solve rate (about half) is not the benchmark's. [FLIP24.md](FLIP24.md)
+gives the case for the choice and what the subset can and cannot show.
 
 The 24 problems, by LiveCodeBench question id ([runners/lcb/flip24.json](../runners/lcb/flip24.json)):
 
@@ -256,14 +260,26 @@ The 24 problems, by LiveCodeBench question id ([runners/lcb/flip24.json](../runn
 To run it again ([RUNNING.md](RUNNING.md#a-subset-at-other-budgets)):
 
 ```bash
-DEVICES="0 1" bash runners/lcb/budget_study.sh    # 18 runs of about 3 hours each
+DEVICES="0 1" bash runners/lcb/budget_study.sh    # the six budgets from 29% up: 18 runs of about 3 hours each
+DEVICES="0 1" BUDGETS="2458 2048 1638" bash runners/lcb/budget_study.sh    # the three below
+DEVICES="0 1" BUDGETS="1229 819" bash runners/lcb/budget_study.sh         # 12% and 8%
+DEVICES="0 1" BUDGETS="614 410" SEEDS="42" bash runners/lcb/budget_study.sh # 6% and 4%, one seed
 ~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py ~/.apareto/results/lcb/lcb_flip24_b*
 ```
 
 ![Problems solved against the budget and against the share of router picks computed](img/budget_study.png)
 
+![Per budget, the share of the router's picks inside the keep-set, rescued, and dropped](img/pick_fate.png)
+
 | budget (experts kept) | router picks computed | solved, all 24 | solved, trained (13) | solved, held out (11) |
 |---|---|---|---|---|
+| 4% (410), seed 42 only | 15.5% | 2 | 2 | 0 |
+| 6% (614), seed 42 only | 29.3% | 5 | 3 | 2 |
+| 8% (819) | 35.7% | 6.0 ± 2.6 | 4.0 ± 1.7 | 2.0 ± 1.0 |
+| 12% (1,229) | 46.1% | 6.0 ± 2.6 | 3.0 ± 2.6 | 3.0 ± 1.0 |
+| 16% (1,638) | 53.9% | 11.0 ± 3.5 | 7.0 ± 2.6 | 4.0 ± 1.0 |
+| 20% (2,048) | 59.0% | 9.7 ± 2.9 | 4.7 ± 2.1 | 5.0 ± 1.0 |
+| 24% (2,458) | 65.0% | 13.7 ± 2.5 | 7.0 ± 1.7 | 6.7 ± 1.5 |
 | 29% (2,970) | 70.3% | 10.0 ± 2.6 | 6.3 ± 0.6 | 3.7 ± 2.5 |
 | 34% (3,482) | 75.4% | 12.0 ± 2.0 | 7.7 ± 3.1 | 4.3 ± 2.3 |
 | 42% (4,301) | 81.5% | 11.3 ± 1.5 | 5.7 ± 2.1 | 5.7 ± 0.6 |
@@ -278,6 +294,13 @@ Every run, as problems solved of 24 (trained / held out):
 
 | budget | seed 42 | seed 1234 | seed 4158 |
 |---|---|---|---|
+| 4% (410) | 2 (2 / 0) | not run | not run |
+| 6% (614) | 5 (3 / 2) | not run | not run |
+| 8% (819) | 8 (5 / 3) | 7 (5 / 2) | 3 (2 / 1) |
+| 12% (1,229) | 9 (6 / 3) | 5 (1 / 4) | 4 (2 / 2) |
+| 16% (1,638) | 7 (4 / 3) | 13 (8 / 5) | 13 (9 / 4) |
+| 20% (2,048) | 8 (4 / 4) | 13 (7 / 6) | 8 (3 / 5) |
+| 24% (2,458) | 14 (6 / 8) | 11 (6 / 5) | 16 (9 / 7) |
 | 29% (2,970) | 12 (6 / 6) | 7 (6 / 1) | 11 (7 / 4) |
 | 34% (3,482) | 14 (11 / 3) | 10 (7 / 3) | 12 (5 / 7) |
 | 42% (4,301) | 11 (5 / 6) | 10 (4 / 6) | 13 (8 / 5) |
@@ -285,24 +308,40 @@ Every run, as problems solved of 24 (trained / held out):
 | 56% (5,734) | 10 (7 / 3) | 10 (6 / 4) | 18 (9 / 9) |
 | 63% (6,451) | 14 (10 / 4) | 12 (6 / 6) | 10 (6 / 4) |
 
-- **No trend with the budget.** The correlation of problems solved with the budget over the 18 runs is 0.21, and
-  the mean at 49% equals the mean at 29%. Single runs range from 7 to 18 solved; the spread between seeds at
-  one budget is larger than the spread between the budget means.
-- **The picks computed do follow the budget,** from 70% to 93%, and differ by less than one point between seeds.
-  On these problems, dropping up to 30% of the router's picks did not change the score by more than the
-  run-to-run noise.
+- **No trend with the budget, down to 16%.** The correlation of problems solved with the budget over the 27 runs
+  from 16% up is 0.11. Straight lines fitted to those 27 runs (dashed in the figure) rise by 0.19 ± 0.33 problems per 10
+  points of budget for all 24, by 0.20 ± 0.24 for the trained problems and by −0.01 ± 0.23 for the held-out ones;
+  against the picks computed the slopes are 0.22 ± 0.39, 0.22 ± 0.29 and −0.01 ± 0.28. Every slope is smaller than
+  its standard error. The lowest mean is at 20% (9.7), the highest at 24% (13.7), and 16% (11.0) lies between the means at
+  49% and 34%. Single runs range from 7 to 18 solved; the spread between seeds at one budget is larger than the
+  spread between the budget means.
+- **Below 16% the score falls.** 12% and 8% both solve 6.0 ± 2.6 of 24, about half of what the budgets from 16%
+  up solve (9.7 to 13.7), and all six of their runs are below the lowest budget mean above them. On seed 42 alone, 6%
+  solves 5 and 4% solves 2, with no held-out problem solved at 4%. The step lies between 16% and 12%: at 16% the
+  three seeds gave 7, 13 and 13, at 12% they gave 9, 5 and 4. With three seeds a side this is a difference of 5
+  problems against a standard error of about 2.5, so where exactly the step lies is not settled; that 4% has
+  collapsed is.
+- **The picks computed do follow the budget,** from 54% to 93% between 16% and 63%, and differ by less than one
+  point between seeds. On these problems, dropping up to 46% of the router's picks did not change the score by
+  more than the run-to-run noise. At 12% the dropped share is 54%, at 8% 64%, at 6% 71% and at 4% 85%. At the low
+  budgets the rescue rule carries a growing part of what is computed: 8.1% of all picks at 12%, 11.0% at 4%,
+  where only 4.5% of the picks are inside the keep-set.
 - **What this does not show.** Three seeds on 24 problems cannot detect a small effect. Problems that are stable
   at 49% could start to fail at a lower budget, and this subset would not see it. Only 49% and 34% have a result
-  on all 175 problems.
+  on all 175 problems. At 34% and below, most of the keep-set is the same for every prompt
+  ([below](#how-much-of-the-keep-set-is-prediction)), so the low budgets say how few experts these problems
+  need more than they say about the prediction.
 - **Settings.** Everything except `--budget` is the `code` profile, including its 5,256 expert slots on the GPU,
-  so these runs measure the score at each budget, not the memory or speed of a smaller card. 2,970 is not a
-  budget the bundles list; its per-layer quota comes from `interpolate_quota`
+  so these runs measure the score at each budget, not the memory or speed of a smaller card. 410, 614, 819, 1,229,
+  1,638, 2,048, 2,458 and 2,970 are not budgets the bundles list; their per-layer quotas come from `interpolate_quota`
   ([HOW-IT-WORKS.md §3](HOW-IT-WORKS.md#3-rankfield-r)).
 
 ## How much of the keep-set is prediction
 
 The benchmark compares masked decode with the dense model. It does not compare the predicted keep-set with a
 simpler one. This measurement does, by coverage: the share of the router's picks that a keep-set contains.
+
+![Coverage against the budget for the predicted, served, fixed and other-problem keep-sets and the best possible one; and the same as points above the fixed keep-set](img/coverage.png)
 
 The server was booted with every expert in the keep-set (`--budget 10240`, one request at a time, nudging off)
 and the routing log on, and generated 1,000 tokens for each of 10 LiveCodeBench v6 problems in the benchmark's
@@ -381,11 +420,20 @@ Long requests, of 175 (seeds 42 / 1234 / 4158):
 | 49% | 43 / 39 / 51 | 21 / 21 / 25 |
 | 34% | 43 / 44 / 43 | 23 / 25 / 22 |
 
+![Tokens generated per problem and requests ended by the hard nudge, per budget, on the 24 problems](img/output_length.png)
+
 The [24 problems](#other-budgets-24-problems), mean over the three seeds of each budget:
 
 | budget | tokens per problem | median reasoning tokens | requests of 24 ended by the hard nudge | of 24 cut off at the cap |
 |---|---|---|---|---|
 | dense | 51,239 | not split | no nudging | 5.0 |
+| 4% (410), seed 42 only | 53,965 | 46,511 | 11 | 14 |
+| 6% (614), seed 42 only | 50,052 | 49,640 | 9 | 9 |
+| 8% (819) | 49,918 | 47,585 | 7.7 | 7.7 |
+| 12% (1,229) | 51,348 | 52,480 | 8.3 | 5.7 |
+| 16% (1,638) | 53,226 | 55,883 | 10.0 | 4.7 |
+| 20% (2,048) | 52,727 | 53,435 | 9.3 | 3.3 |
+| 24% (2,458) | 55,117 | 57,120 | 10.0 | 5.0 |
 | 29% (2,970) | 57,054 | 58,993 | 13.0 | 6.3 |
 | 34% (3,482) | 58,086 | 59,708 | 14.0 | 6.7 |
 | 42% (4,301) | 58,098 | 59,950 | 13.7 | 6.0 |
@@ -398,7 +446,12 @@ The [24 problems](#other-budgets-24-problems), mean over the three seeds of each
   number cut off at the cap is the same, since the hard nudge closes the reasoning at 60,000.
 - **The extra length does not grow as the budget falls.** 34% and 49% are equal on the whole benchmark, and on the
   24 problems every budget from 63% down to 29% lies between 57,000 and 58,600 tokens per problem, with single
-  seeds further apart than the budgets.
+  seeds further apart than the budgets. Below 29% the output gets shorter, not longer: 52,700 to 55,100 tokens
+  per problem at 16% to 24%, with fewer requests reaching the hard nudge (9 to 10 of 24 against 13 to 15). In one
+  request at 16% the model closed its reasoning after 4 tokens and wrote a 14,491-token answer, and in one at
+  12% after 35 tokens; no other request of the 35 runs has fewer than 100 reasoning tokens. From 12% down the
+  output is about as long as the dense model's (49,900 to 51,300 tokens per problem at 12% to 6%), but more of
+  it is cut off at the cap: 5.7 of 24 requests at 12%, 7.7 at 8%, 9 at 6% and 14 at 4%, against 3.3 to 8.7 at the budgets above.
 - **What this does not show.** The dense runs differ from the masked ones in code base and in nudging as well as
   in masking, so the 13% is not the effect of masking alone; nudging should shorten output, not lengthen it
   (assumed). What the additional text consists of has not been examined. The 24 problems are long by selection:
