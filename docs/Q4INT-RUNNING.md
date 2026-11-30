@@ -339,6 +339,24 @@ of ten layers per token). Two long requests fill the shared 64k cache together a
 paused with a median of about 20,600 tokens held (16,000 to 31,000), its KV copied to host RAM and back when space
 frees (5.8 GB each way per seed). None of the 72 requests hit lighteval's timeout.
 
+Side by side, flip24 at 34%. The bf16 speeds are computed from those runs' server logs the same way (one request
+at a time, so no pauses). Both profiles generate about the same number of tokens per seed (1.36 to 1.40 M), so the
+shorter wall time is decode speed, 1.81 times the bf16 profile's:
+
+| run | solved / 24 | trained (13) | held out (11) | wall time | overall | two decoding | one decoding | pauses |
+|---|---|---|---|---|---|---|---|---|
+| FP8, seed 42 | 12 | 6 | 6 | 4 h 44 min | 82.9 tokens/s | 94.1 | 67.1 | 23 |
+| FP8, seed 1234 | 15 | 7 | 8 | 4 h 39 min | 83.3 tokens/s | 94.1 | 67.3 | 23 |
+| FP8, seed 4158 | 15 | 10 | 5 | 4 h 40 min | 82.5 tokens/s | 92.2 | 67.8 | 21 |
+| **FP8, 3 seeds** (measured, 3 boots) | **14.0 ± 1.7** | 7.7 ± 2.1 | 6.3 ± 1.5 | 4 h 41 min | 82.9 tokens/s | 93.5 | 67.4 | 22.3 |
+| bf16, seed 42 | 16 | 8 | 8 | 8 h 20 min | 45.6 tokens/s | — | 45.6 | 0 |
+| bf16, seed 1234 | 13 | 8 | 5 | 8 h 22 min | 46.0 tokens/s | — | 46.0 | 0 |
+| **bf16, 2 seeds** (measured, 2 boots) | **14.5 ± 2.1** | 8.0 ± 0.0 | 6.5 ± 2.1 | 8 h 21 min | 45.8 tokens/s | — | 45.8 | 0 |
+| **NVFP4 on SM120, 3 seeds** ([RESULTS.md](RESULTS.md#other-budgets-24-problems)) | **12.0 ± 2.0** | 7.7 ± 3.1 | 4.3 ± 2.3 | about 3 h per run | not recorded | | | |
+
+The NVFP4 runs were on an RTX 5070 Ti (seeds 42 / 1234 / 4158: 14 (11 / 3), 10 (7 / 3), 12 (5 / 7)); its wall time
+is RESULTS.md's estimate for those runs, and their decode speed on this subset is not in the docs.
+
 ### Does the prediction carry over? Router picks inside the keep-set (A/B/C/D)
 
 Measured before the serving work, with a separate probe on this checkpoint (stock transformers modules, experts
