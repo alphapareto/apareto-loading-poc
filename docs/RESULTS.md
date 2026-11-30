@@ -336,6 +336,29 @@ Every run, as problems solved of 24 (trained / held out):
   1,638, 2,048, 2,458 and 2,970 are not budgets the bundles list; their per-layer quotas come from `interpolate_quota`
   ([HOW-IT-WORKS.md §3](HOW-IT-WORKS.md#3-rankfield-r)).
 
+### How many experts one request touches
+
+The budget is the size of the keep-set at one moment. Over a request the keep-set is renewed at every refresh,
+and the rescue rule may compute any expert, so a request touches more experts than its budget. Two boots with
+the routing log on (`--routing-log`), one request each, 2,499 generated tokens, all of them reasoning
+(**measured**, 1 boot and 1 request per row):
+
+| budget | picks inside the keep-set | picks rescued | picks dropped | distinct experts in a keep-set | distinct experts rescued | distinct experts computed, of 10,240 |
+|---|---|---|---|---|---|---|
+| 16% (1,638) | 44.8% | 7.5% | 47.7% | 1,878 | 4,421 | 5,877 (57%) |
+| 4% (410) | 19.8% | 11.3% | 68.9% | 523 | 4,684 | 4,984 (49%) |
+
+- **The rescue rule reaches about half of all experts in one short request,** at both budgets. It restores at
+  most one pick per token and layer, but over 2,499 tokens and 40 layers those picks fall on more than 4,000
+  different experts. At 16%, 3,999 of the 4,421 rescued experts were never in a keep-set of the request.
+- **So a low budget does not mean that few experts are used.** It means that few are in place at once and that
+  most picks outside them are dropped. The memory a request needs follows the budget; the set of experts whose
+  weights it reads does not.
+- **What this is not.** One request per budget, with two refreshes, and no answer phase. It has not been
+  measured at 49% or 34%, where fewer picks fall outside the keep-set, and not on a full-length request.
+  `tests/check_rescue_log.py` on the two logs: 99.974% and 99.987% of token-layers agree with the rule and no
+  rescue is illegal; the gate prints FAIL for both because the request has no answer tokens to check.
+
 ## How much of the keep-set is prediction
 
 The benchmark compares masked decode with the dense model. It does not compare the predicted keep-set with a

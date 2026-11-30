@@ -1,13 +1,15 @@
 # Apareto loading PoC
 
-**A Mixture-of-Experts model can generate on a third of its experts, chosen before decoding starts, and keep its
-score.**
+**A Mixture-of-Experts model can generate with a third of its experts in place at any moment, predicted per
+request, and keep its score.**
 
 This repository is a proof of concept of choosing that set per request. A small network reads the model's
 key/value cache entries and its hidden (residual) stream at a few layers, and ranks the model's 10,240 experts
 for the request. It does so when the prompt has been read, again every 1,056 tokens while the model thinks, and
 once more before the answer. How many experts to keep is a parameter. With it set to half of them, or to a
-third, the model generates on the chosen experts alone and scores within seed-to-seed spread of the full model.
+third, the model generates on the predicted set, plus at most one pick per token and layer that a fixed rule
+restores from outside it, and scores within seed-to-seed spread of the full model. At a third, 70% of the
+router's picks fall inside the set, 3% are restored by the rule, and 26% are never computed.
 What the benchmark shows about the prediction itself, and what it does not, is
 [stated below](#what-the-benchmark-does-not-show).
 
@@ -27,8 +29,9 @@ to prompt. That makes expert placement a problem as soon as the model is larger 
    tokens through the model before the GPU holds the experts it needs. When requests are short and change
    often, as in agentic work, the split may never catch up with them.
 3. **Some experts do not need to be computed at all.** A ranking of the experts also says which ones a request
-   can do without. At the budgets measured here, half or two thirds of them are never loaded for the request,
-   and a router pick that lands on one of them is skipped instead of computed. That saves memory and work, not
+   can do without. At the budgets measured here, half or two thirds of the experts are outside the request's
+   set at any moment, and a router pick that lands on one of them is skipped instead of computed, except the
+   one per token and layer that the rescue rule restores. That saves memory and work, not
    only transfer time.
 
 Prediction turns these into decisions that can be made per request, and renewed while it runs. If the experts
@@ -62,7 +65,8 @@ in the benchmark client. The six runs at 49% average 128.8 problems, against 129
 
 **A third of the experts is enough on this benchmark.** With the budget set to 34% (3,482 experts), the same
 three seeds solve 128.7 of 175: 69.7 of the held-out and 59.0 of the trained problems. At that budget 26% of
-the router's picks are never computed, against 15% at 49%.
+the router's picks are never computed, against 15% at 49%. On a 24-problem subset the score stays flat down to
+a budget of 16% and falls below it ([docs/RESULTS.md](docs/RESULTS.md#other-budgets-24-problems)).
 
 The differences are inside the seed-to-seed spread of about 8 problems. The score holds on prompts the
 predictor has not seen as well as on those it has. [docs/RESULTS.md](docs/RESULTS.md) has every seed and how
@@ -78,6 +82,11 @@ prediction is what makes this work.
 - On problems the predictor was trained on, the prediction covers 2.5 points more of the picks than the fixed
   keep-set, and 4.6 more in the blended form the server uses. On held-out problems it covers no more (0.2
   points less; 0.8 more as served).
+- The keep-set is what is in place at one moment, not everything a request touches. It is renewed while the
+  model thinks, and the rescue rule draws on any expert. In one traced request at a 16% budget, 57% of all
+  experts were computed at least once
+  ([docs/RESULTS.md](docs/RESULTS.md#how-many-experts-one-request-touches)). This has not been measured at 49%
+  or 34%.
 - In earlier experiments with the research code, a fixed keep-set and predicted keep-sets were not separated by
   the number of problems solved.
 
