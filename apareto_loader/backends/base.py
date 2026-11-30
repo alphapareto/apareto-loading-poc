@@ -41,6 +41,9 @@ Serving
                          placeholder only (the bank computes every routed expert)
   HOST_FIELDS            record fields whose host addresses the paged-decode host table carries, "w13" first
   CPU_OFFSET_FIELDS      record fields whose offsets the CPU-expert server is given, in its order
+  BANK_ONLY_DECODE       True if Compute.run's decode is faster with host=None, and then computes an expert without
+                         a bank slot as zero; paged decode then drops the host table where no such expert can reach it
+                         (BankEngine.decide_gpu_host). False keeps the table in every call
   layer_constants(checkpoint, ranking)
                          per-layer values read from the checkpoint at boot (None when the format needs none)
   cpu_kernels/           expert_cpu.h and expert_gpu.cuh: the arithmetic of the CPU-served experts and of their GPU
@@ -66,7 +69,8 @@ Serving
 from pathlib import Path
 
 REQUIRED = ("NAME", "GPU", "supports", "prebuild", "TRANSFORM", "FIELDS", "field_shapes", "kernel_ready", "checkpoint_fields",
-            "dequant_host_record", "VLLM_MOE_BACKEND", "HOST_FIELDS", "CPU_OFFSET_FIELDS", "layer_constants")
+            "dequant_host_record", "VLLM_MOE_BACKEND", "HOST_FIELDS", "CPU_OFFSET_FIELDS", "BANK_ONLY_DECODE",
+            "layer_constants")
 CALLABLE = ("supports", "prebuild", "field_shapes", "kernel_ready", "checkpoint_fields", "dequant_host_record",
             "layer_constants")
 COMPUTE_METHODS = ("fill_placeholder", "load_kernels", "kernel_name", "run", "published", "publish_host")

@@ -126,7 +126,6 @@ class BankEngine(torch.nn.Module):
     admit = True             # paged decode: admit a step's misses into the bank between steps
     cpu_stats_start = None   # CPU-path counters at the start of the request's decode
     gpu_resident_only = False   # decide_gpu_host: paged decode's GPU expert kernel runs without host addresses
-    absent_gpu_at_first_request = None   # the CPU path's absent_gpu count when the first request's decode began
 
     def __init__(self, capacity, layout, backend, constants, max_tokens, device, layers=40, experts=256,
                  extra_slots=0, rows=1):
@@ -518,21 +517,21 @@ class BankEngine(torch.nn.Module):
                              'miss_layers': [0] * 9}
         if self.cpu_experts is not None:
             self.cpu_stats_start = self.cpu_experts.stats()
-            if self.absent_gpu_at_first_request is None:
-                # Boot's forwards (vLLM's warm-up and compile runs) carry many rows under keep slot 0 and hand
-                # absent picks to the GPU; they serve no request. Requests are judged from here on.
-                self.absent_gpu_at_first_request = self.cpu_stats_start['absent_gpu']
         return loaded, events
 
     def decide_gpu_host(self, max_rows):
         """Once at boot, before CUDA-graph capture: whether paged decode calls the GPU expert kernel with the host
         table. The CPU path's ring hands that kernel only experts the bank holds when absent experts go to the CPU
         (absent=cpu) and every masked step has at most the CPU path's token rows (max_rows: the most rows a masked
-        step carries, decode rows or a probe's spacer rows). Then the kernel runs without host addresses, which
-        lets the backend use its bank-only variant; otherwise it gets the host table as before. The CPU path's
-        absent_gpu counter must stay 0 when the table is dropped. Returns the record for the boot log."""
+        step carries, decode rows or a probe's spacer rows). Then, if the backend's decode is faster without host
+        addresses (BANK_ONLY_DECODE), the kernel runs without them in steps of at most that many rows; a larger step
+        (vLLM's warm-up and capture forwards) still gets the table. Rows of no request hold keep slot -1, so they
+        allow nothing (the worker writes the slots each step, single request included). The CPU path's absent_gpu
+        counter must stay 0 from boot on when the table is dropped. Returns the record for the boot log."""
         cpu = self.cpu_experts
-        if not self.paged or cpu is None:
+        if not getattr(self.backend, 'BANK_ONLY_DECODE', False):
+            reason = f'backend {self.backend.NAME}: no faster decode without host addresses'
+        elif not self.paged or cpu is None:
             reason = 'no CPU path'
         elif not cpu.absent_cpu:
             reason = 'absent=gpu'
@@ -541,6 +540,8 @@ class BankEngine(torch.nn.Module):
         else:
             reason = None
         self.gpu_resident_only = reason is None
+        if self.gpu_resident_only:
+            self.row_slot.fill_(-1)      # until the worker writes a step's request rows
         if cpu is not None:
             cpu.gpu_resident_only = self.gpu_resident_only
         return {'gpu_resident_only': self.gpu_resident_only, 'max_masked_rows': int(max_rows),

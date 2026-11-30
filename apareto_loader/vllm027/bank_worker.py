@@ -180,6 +180,8 @@ class BankWorker(Worker):
         self.states, self.slots, self.step_infos, self.row_requests = {}, {}, None, []
         if self.rows > 1:
             self._concurrent_setup()
+        elif self.engine.gpu_resident_only:
+            self._install_row_slots()    # rows of no request allow nothing (BankEngine.decide_gpu_host)
         if self.engine.rescue is not None and self.engine.rescue.get('gain') == 'static_think':
             if self.rows > 1:
                 self.engine.cpu_experts.slot_gain(self.rows, self.engine.device)
@@ -201,15 +203,23 @@ class BankWorker(Worker):
         from .concurrent_pause import WorkerPause
         kv = self.vllm_config.cache_config.kv_cache_memory_bytes
         self.pause = WorkerPause(runner, (self.rows - 1) * int(kv * 1.05), verify=self.verifying)
-        tokens = self.vllm_config.scheduler_config.max_num_batched_tokens
-        self.slot_staging = [torch.full((tokens,), -1, dtype=torch.int32).pin_memory() for _ in range(4)]
-        self.slot_staging_next = 0
         self.async_scheduling = bool(self.vllm_config.scheduler_config.async_scheduling)
         self.known_outputs = {}      # request id -> its sampled tokens collected so far (async: re-adding a row)
         self.step_prev = None        # async: (prev_sampled_token_ids, prev_req_id_to_index) as this step began
+        self._install_row_slots()
+
+    def _install_row_slots(self):
+        """Each step's token rows' keep slots into engine.row_slot, after the runner's batch update: a request's rows
+        its slot (slot 0 with one request), every other row -1, which allows nothing. Concurrent decode always; one
+        request when the GPU expert kernel runs without host addresses (BankEngine.decide_gpu_host)."""
+        runner = self.model_runner
+        tokens = self.vllm_config.scheduler_config.max_num_batched_tokens
+        self.slot_staging = [torch.full((tokens,), -1, dtype=torch.int32).pin_memory() for _ in range(4)]
+        self.slot_staging_next = 0
+        concurrent = self.rows > 1
         original = runner._update_states
         def update_states(scheduler_output):
-            if self.async_scheduling:
+            if concurrent and self.async_scheduling:
                 self._restore_dropped(scheduler_output)
             result = original(scheduler_output)
             batch, counts = runner.input_batch, scheduler_output.num_scheduled_tokens
@@ -220,11 +230,12 @@ class BankWorker(Worker):
             row, requests = 0, []
             for rid in batch.req_ids[:batch.num_reqs]:
                 n = counts.get(rid, 0)
-                view[row:row + n] = self.slots.get(rid, -1)
+                view[row:row + n] = self.slots.get(rid, -1) if concurrent else 0
                 requests += [rid] * n
                 row += n
             self.engine.row_slot.copy_(host, non_blocking=True)
-            self.row_requests = requests
+            if concurrent:
+                self.row_requests = requests
             return result
         runner._update_states = update_states
 
@@ -430,7 +441,6 @@ class BankWorker(Worker):
                 now = engine.cpu_experts.stats()
                 stats['cpu_experts'] = {k: now[k] - engine.cpu_stats_start[k] for k in now}
                 stats['absent_gpu_since_boot'] = now['absent_gpu']   # includes warm-up and graph capture
-                stats['absent_gpu_at_first_request'] = engine.absent_gpu_at_first_request
             rows.append(stats)
         for stats in rows:
             self.selection_log.write(json.dumps({'kind': 'paged_decode_epoch', 'requests': sorted(self.states),
@@ -455,7 +465,6 @@ class BankWorker(Worker):
                 now, start = self.engine.cpu_experts.stats(), self.engine.cpu_stats_start
                 stats['cpu_experts'] = {k: now[k] - start[k] for k in now}
                 stats['absent_gpu_since_boot'] = now['absent_gpu']   # includes warm-up and graph capture
-                stats['absent_gpu_at_first_request'] = self.engine.absent_gpu_at_first_request
             history, self.engine.decode_stats_history = self.engine.decode_stats_history, []
             if state is not None and stats is not None:
                 for index, phase in enumerate([*history, stats]):

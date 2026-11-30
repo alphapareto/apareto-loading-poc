@@ -12,8 +12,7 @@ The request is a short LiveCodeBench-style problem with thinking on and max_toke
   5 thinking-off, select=false, another budget, a client-supplied ladder and a raw prompt without the thinking-on
     generation prompt are each refused with HTTP 400, and a valid request after them is served
   6 when the boot record says the GPU expert kernel runs without host addresses (gpu_resident_only), the CPU path
-    handed it no expert without a bank slot once requests were served (absent_gpu_since_boot minus
-    absent_gpu_at_first_request is 0 in every decode record); the count in boot forwards is printed
+    handed it no expert without a bank slot from boot on (absent_gpu_since_boot is 0 in every decode record)
 Prints PASS/FAIL per check and exits nonzero on any failure. Uses one GPU for a few minutes.
 """
 import argparse
@@ -161,11 +160,9 @@ def main():
         if kernel.get('gpu_resident_only'):
             paged = [r for r in rows if r.get('kind') in ('paged_decode', 'paged_decode_epoch')
                      and r.get('absent_gpu_since_boot') is not None]
-            served = [r['absent_gpu_since_boot'] - r['absent_gpu_at_first_request'] for r in paged]
-            boot = paged[0]['absent_gpu_at_first_request'] if paged else None
-            check('GPU expert kernel gets only resident experts', bool(paged) and all(s == 0 for s in served),
-                  f'absent picks handed to the GPU while serving: {served} ({len(paged)} decode records); '
-                  f'in boot forwards, which serve no request: {boot}')
+            handed = [r['absent_gpu_since_boot'] for r in paged]
+            check('GPU expert kernel gets only resident experts', bool(paged) and all(h == 0 for h in handed),
+                  f'absent picks handed to the GPU since boot: {handed} ({len(paged)} decode records)')
         else:
             check('GPU expert kernel gets only resident experts', True,
                   f"not applicable: host table kept ({kernel.get('host_table_kept', 'no record')})")

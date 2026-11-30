@@ -100,7 +100,8 @@ class BankRunner(MoERunner):
                 # with absent=gpu (or more rows than the CPU path takes) the absent ones too, zero-copy from their
                 # host records as below; finish adds the CPU's rows, or computes them zero-copy after the timeout.
                 # When the GPU only ever gets resident experts (engine.gpu_resident_only, decided at boot), the
-                # kernel is called without host addresses; the ring counts any absent pick it hands over.
+                # kernel is called without host addresses in steps the CPU path takes whole (at most its token
+                # rows); a larger step keeps them. The ring counts any absent pick it hands over.
                 if _NUMERICS is not None:
                     _NUMERICS.observe(engine, layer, hidden_states, logical, weights, experts.apareto_keep[0])
                 cpu = engine.cpu_experts
@@ -115,7 +116,8 @@ class BankRunner(MoERunner):
                     rescued = ((cpu.served(logical.shape[0])[0] >= 0) | (gpu_ids >= 0)) & ~allowed
                     engine.record_premask(layer, logical, weights, allowed.to(torch.int8) + 2 * rescued.to(torch.int8))
                 fused = engine.run(layer, hidden_states, gpu_ids, gpu_scales.to(weights.dtype),
-                                   host=None if engine.gpu_resident_only else engine.host_table)
+                                   host=None if engine.gpu_resident_only and hidden_states.shape[0] <= cpu.tmax
+                                   else engine.host_table)
                 cpu.finish(layer, fused)
             elif engine.paged:
                 # Paged decode: an absent allowed expert is read from its host record.
