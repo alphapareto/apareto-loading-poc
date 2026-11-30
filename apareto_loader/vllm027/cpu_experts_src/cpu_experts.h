@@ -35,8 +35,10 @@ struct Offsets {
 // Device counters, read by stats(): index meaning.
 // C_RESCUED: dropped picks served by the rescue rule; C_RESCUE_UWEIGHT: their routing weight in millionths;
 // C_RESCUE_NO_RECORD: a pick the rule chose that has no host record (not served); C_RESCUED_GPU: rescues the bank
-// held, served on the GPU (counted in C_RESCUED too).
+// held, served on the GPU (counted in C_RESCUED too). C_ABSENT_GPU: allowed picks without a bank slot handed to the
+// GPU's expert kernel (absent=gpu, the CPU path off, or more than TMAX rows); must stay 0 when the server calls that
+// kernel without host addresses (BankEngine.gpu_resident_only), which would compute them as zero.
 enum Counter { C_LAYERS = 0, C_PAIRS, C_TIMEOUTS, C_FALLBACK_PAIRS, C_WAIT_NS, C_BAD, C_RESCUED, C_RESCUE_UWEIGHT,
-               C_RESCUE_NO_RECORD, C_RESCUED_GPU, C_COUNT };
+               C_RESCUE_NO_RECORD, C_RESCUED_GPU, C_ABSENT_GPU, C_COUNT };
 
 }  // namespace cpux

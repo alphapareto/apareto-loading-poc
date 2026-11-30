@@ -96,9 +96,11 @@ class BankRunner(MoERunner):
             scales = torch.where(allowed, weights, 0).contiguous()
             absent = allowed & (engine.table[layer][logical.long()] < 0)
             if engine.paged and engine.cpu_experts is not None:
-                # CPU-served misses: the ring kernel splits the routing; the GPU runs the
-                # resident experts (and any absent one without a host record, zero-copy, as below); finish adds
-                # the CPU's rows, or computes them zero-copy after the timeout.
+                # CPU-served misses: the ring kernel splits the routing; the GPU runs the resident experts, and
+                # with absent=gpu (or more rows than the CPU path takes) the absent ones too, zero-copy from their
+                # host records as below; finish adds the CPU's rows, or computes them zero-copy after the timeout.
+                # When the GPU only ever gets resident experts (engine.gpu_resident_only, decided at boot), the
+                # kernel is called without host addresses; the ring counts any absent pick it hands over.
                 if _NUMERICS is not None:
                     _NUMERICS.observe(engine, layer, hidden_states, logical, weights, experts.apareto_keep[0])
                 cpu = engine.cpu_experts
@@ -112,7 +114,8 @@ class BankRunner(MoERunner):
                     # GPU when the bank holds it
                     rescued = ((cpu.served(logical.shape[0])[0] >= 0) | (gpu_ids >= 0)) & ~allowed
                     engine.record_premask(layer, logical, weights, allowed.to(torch.int8) + 2 * rescued.to(torch.int8))
-                fused = engine.run(layer, hidden_states, gpu_ids, gpu_scales.to(weights.dtype), host=engine.host_table)
+                fused = engine.run(layer, hidden_states, gpu_ids, gpu_scales.to(weights.dtype),
+                                   host=None if engine.gpu_resident_only else engine.host_table)
                 cpu.finish(layer, fused)
             elif engine.paged:
                 # Paged decode: an absent allowed expert is read from its host record.

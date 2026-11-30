@@ -125,12 +125,16 @@ class BankWorker(Worker):
         directory.mkdir(exist_ok=False)
         self.selection_directory = directory
         self._load_midrun(directory)
+        # The most token rows a masked forward carries: one per decode request, or a probe's spacer rows.
+        spacers = [len(self.spacer.spacer)] + ([len(self.post_think_spacer)] if self.post_think_spacer else [])
+        gpu_host = self.engine.decide_gpu_host(max(self.vllm_config.scheduler_config.max_num_seqs, *spacers))
+        print('APARETO GPU expert kernel: ' + json.dumps(gpu_host), flush=True)
         startup = {'read': 'rollback_spacer', 'spacer_token_ids': list(self.spacer.spacer),
                    'spacer_state_scratch_bytes': self.spacer.scratch_bytes, 'engine': 'bank',
                    'load_report': model.apareto_load_report,
                    'think': self._think_record(), 'midrun': self.midrun_record,
                    'ladder': self.config.ladder,
-                   'max_num_seqs': self.vllm_config.scheduler_config.max_num_seqs}
+                   'max_num_seqs': self.vllm_config.scheduler_config.max_num_seqs, 'gpu_expert_kernel': gpu_host}
         with (directory / 'startup.json').open('x') as output:
             json.dump(startup, output)
         self.selection_log = (directory / 'selections.jsonl').open('x')
@@ -425,6 +429,7 @@ class BankWorker(Worker):
             if engine.cpu_experts is not None and engine.cpu_stats_start is not None:
                 now = engine.cpu_experts.stats()
                 stats['cpu_experts'] = {k: now[k] - engine.cpu_stats_start[k] for k in now}
+                stats['absent_gpu_since_boot'] = now['absent_gpu']   # includes warm-up and graph capture
             rows.append(stats)
         for stats in rows:
             self.selection_log.write(json.dumps({'kind': 'paged_decode_epoch', 'requests': sorted(self.states),
@@ -448,6 +453,7 @@ class BankWorker(Worker):
             if stats is not None and self.engine.cpu_experts is not None and self.engine.cpu_stats_start is not None:
                 now, start = self.engine.cpu_experts.stats(), self.engine.cpu_stats_start
                 stats['cpu_experts'] = {k: now[k] - start[k] for k in now}
+                stats['absent_gpu_since_boot'] = now['absent_gpu']   # includes warm-up and graph capture
             history, self.engine.decode_stats_history = self.engine.decode_stats_history, []
             if state is not None and stats is not None:
                 for index, phase in enumerate([*history, stats]):

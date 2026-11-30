@@ -29,7 +29,7 @@ import torch
 
 SRC = Path(__file__).resolve().parent / 'cpu_experts_src'
 COUNTERS = ('layers', 'pairs', 'timeouts', 'fallback_pairs', 'wait_ns', 'no_host_record',
-            'rescued', 'rescued_uweight', 'rescue_no_record', 'rescued_gpu', 'served_requests', 'served_pairs', 'served_experts', 'stale', 'compute_ns')
+            'rescued', 'rescued_uweight', 'rescue_no_record', 'rescued_gpu', 'absent_gpu', 'served_requests', 'served_pairs', 'served_experts', 'stale', 'compute_ns')
 _modules = {}
 
 
@@ -125,6 +125,11 @@ class CpuExperts:
             raise ValueError(f'{backend.NAME}: {len(backend.CPU_OFFSET_FIELDS)} record offsets, got {len(offsets)}')
         self.m = module(backend)
         self.layers = layers
+        self.absent_cpu = bool(absent_cpu)
+        self.tmax = int(self.m.TMAX)     # token rows per step the CPU path takes; a larger step stays on the GPU
+        # Set at boot by BankEngine.decide_gpu_host: the GPU's expert kernel then gets no host addresses, so the
+        # CPU path must stay on (set_enabled refuses to turn it off).
+        self.gpu_resident_only = False
         self.cores = parse_cores(cores)
         # rescue_cap: one cap for every layer, or one per layer; 0 = no rescue there.
         caps = [int(rescue_cap)] * int(layers) if isinstance(rescue_cap, (int, np.integer)) else [int(c) for c in rescue_cap]
@@ -211,6 +216,9 @@ class CpuExperts:
         return fused
 
     def set_enabled(self, on):
+        if not on and self.gpu_resident_only:
+            raise RuntimeError('The CPU path cannot be turned off: the GPU expert kernel runs without host addresses '
+                               '(BankEngine.gpu_resident_only), so absent experts would be computed as zero')
         self.m.set_enabled(bool(on))
 
     def set_rescue(self, on):
