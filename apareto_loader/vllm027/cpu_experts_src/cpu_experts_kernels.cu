@@ -45,6 +45,7 @@ __global__ void k_ring(int layer, int tokens, const int32_t* logical, const floa
                 cpu_id = id; cpu_w = w;
             } else {
                 out_id = id; out_w = w;       // resident, or absent and served zero-copy as without the CPU path
+                if (table[id] < 0) atomicAdd(counters + C_ABSENT_GPU, 1ull);
                 if (table[id] < 0 && address == 0) atomicAdd(counters + C_BAD, 1ull);
             }
         }

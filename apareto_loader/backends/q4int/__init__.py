@@ -9,6 +9,9 @@ GPU = "compute capability 8.0 or newer (Ampere and later): Triton kernels"
 VLLM_MOE_BACKEND = "marlin"
 HOST_FIELDS = ("w13", "s13", "z13", "w2", "s2", "z2")
 CPU_OFFSET_FIELDS = ("w13", "s13", "z13", "w2", "s2", "z2")
+# Without a host table the decode kernels compile their bank-only variant (HAS_HOST False): wide loads, about 2.5 times
+# faster per layer; an expert without a bank slot gives zero.
+BANK_ONLY_DECODE = True
 
 
 def supports(capability):

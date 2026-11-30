@@ -7,6 +7,8 @@ On real records from the built layer store, copied into pinned host memory as th
   expert     the CPU kernel (int8 activations per group of 128) for one token row, against float64
   served     ring -> CPU server -> finish for T = 1, 3, 8 token rows, every pick absent from the bank (all on the CPU)
   fallback   the same with a zero timeout: the GPU computes the pairs zero-copy from their host records
+  absent_gpu the ring's count of absent picks handed to the GPU's expert kernel: 0 with absent=cpu, every pick with
+             absent=gpu (the count BankEngine.gpu_resident_only relies on)
 The reference: the record's weights (layout.dequant_fields, bit-equal to compressed-tensors' decompression,
 tests/q4int/test_store.py), silu(gate x) * up x, down, the routing-weighted sum, in float64. Pass: max |error| <=
 TOL x max |reference| per case (the CPU path's int8 activations: 3e-2; the fallback's fp32 activations: 1e-2).
@@ -86,8 +88,8 @@ def main():
             cos_min = min(cos_min, float(got @ ref / (np.linalg.norm(got) * np.linalg.norm(ref))))
     check('expert vs float64, 12 experts in 3 layers', worst <= 3e-2, f'max error {worst:.2e} of max |ref|, cosine >= {cos_min:.6f}')
 
-    def served(T, timeout_us, cores, li=0, n_cpu=8, reps=1):
-        m.start(1, offsets, cores, timeout_us, 0.0, 0, True, 0.0, [0])
+    def served(T, timeout_us, cores, li=0, n_cpu=8, reps=1, absent_cpu=True):
+        m.start(1, offsets, cores, timeout_us, 0.0, 0, absent_cpu, 0.0, [0])
         try:
             keep = torch.ones(256, dtype=torch.bool, device=dev)
             table = torch.full((256,), -1, dtype=torch.int32, device=dev)
@@ -136,6 +138,15 @@ def main():
         fused, ids, w, h, _, stats = served(T, 0.0, cores)
         err = rel(fused.double().cpu().numpy(), ref_served(0, ids, w, h))
         check(f'fallback T={T}', err <= 1e-2 and stats[2] >= 1, f'max error {err:.2e} of max |ref|, timeouts {stats[2]}')
+
+    print('absent_gpu (absent picks handed to the GPU expert kernel)')
+    absent_gpu = cx.COUNTERS.index('absent_gpu')
+    for T in (1, 8):
+        *_, stats = served(T, 5e6, cores, n_cpu=5)
+        check(f'absent=cpu, T={T}: none handed to the GPU', stats[absent_gpu] == 0, f'absent_gpu {stats[absent_gpu]}')
+        *_, stats = served(T, 5e6, cores, n_cpu=5, absent_cpu=False)
+        check(f'absent=gpu, T={T}: every pick handed to the GPU', stats[absent_gpu] == T * 5 and stats[1] == 0,
+              f'absent_gpu {stats[absent_gpu]} of {T * 5}, CPU pairs {stats[1]}')
 
     print('timing (served, one token row, per layer call; median of 30)')
     for ncores in sorted({max(1, len(cores) - 1), len(cores)}):

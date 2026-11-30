@@ -11,6 +11,8 @@ The request is a short LiveCodeBench-style problem with thinking on and max_toke
   4 refreshes happened when midrun is on and thinking ran past the interval, and none when it is off
   5 thinking-off, select=false, another budget, a client-supplied ladder and a raw prompt without the thinking-on
     generation prompt are each refused with HTTP 400, and a valid request after them is served
+  6 when the boot record says the GPU expert kernel runs without host addresses (gpu_resident_only), the CPU path
+    handed it no expert without a bank slot from boot on (absent_gpu_since_boot is 0 in every decode record)
 Prints PASS/FAIL per check and exits nonzero on any failure. Uses one GPU for a few minutes.
 """
 import argparse
@@ -154,6 +156,16 @@ def main():
             check('refreshes', len(refreshes) >= 1, f'{len(refreshes)} refreshes over {thought} think tokens')
         else:
             check('refreshes', True, f'not reached: {thought} think tokens < {every}')
+        kernel = startup.get('gpu_expert_kernel') or {}
+        if kernel.get('gpu_resident_only'):
+            paged = [r for r in rows if r.get('kind') in ('paged_decode', 'paged_decode_epoch')
+                     and r.get('absent_gpu_since_boot') is not None]
+            handed = [r['absent_gpu_since_boot'] for r in paged]
+            check('GPU expert kernel gets only resident experts', bool(paged) and all(h == 0 for h in handed),
+                  f'absent picks handed to the GPU since boot: {handed} ({len(paged)} decode records)')
+        else:
+            check('GPU expert kernel gets only resident experts', True,
+                  f"not applicable: host table kept ({kernel.get('host_table_kept', 'no record')})")
     except Exception as error:
         check('smoke', False, f'{type(error).__name__}: {error}')
     finally:
