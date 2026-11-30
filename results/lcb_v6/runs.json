@@ -875,6 +875,270 @@
    "generations": "generations/flip24_b6451_s42.parquet"
   },
   {
+   "name": "flip24_b1229_s1234",
+   "tag": "lcb_flip24_b1229_s1234_20261130T151429Z",
+   "problems": "flip24",
+   "budget": 1229,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 5,
+   "solved_trained": 1,
+   "solved_held_out": 4,
+   "of": 24,
+   "generated_tokens": 1179819,
+   "thinking_tokens": 1106661,
+   "answer_tokens": 73158,
+   "requests_ended_by_hard_nudge": 5,
+   "requests_cut_off_at_cap": 4,
+   "picks_outside_keep_set": 0.6283,
+   "picks_rescued": 0.0822,
+   "picks_dropped": 0.5461,
+   "rescues_on_gpu": 0.665,
+   "cpu_rescues_taken_over_by_gpu": 440,
+   "gpu_peak_gib": [
+    15.22
+   ],
+   "host_peak_gib": [
+    26.065
+   ],
+   "pauses": [
+    40
+   ],
+   "generations": "generations/flip24_b1229_s1234.parquet"
+  },
+  {
+   "name": "flip24_b1229_s4158",
+   "tag": "lcb_flip24_b1229_s4158_20261130T174911Z",
+   "problems": "flip24",
+   "budget": 1229,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 4,
+   "solved_trained": 2,
+   "solved_held_out": 2,
+   "of": 24,
+   "generated_tokens": 1261578,
+   "thinking_tokens": 1192951,
+   "answer_tokens": 68627,
+   "requests_ended_by_hard_nudge": 13,
+   "requests_cut_off_at_cap": 9,
+   "picks_outside_keep_set": 0.6161,
+   "picks_rescued": 0.0802,
+   "picks_dropped": 0.5359,
+   "rescues_on_gpu": 0.674,
+   "cpu_rescues_taken_over_by_gpu": 693,
+   "gpu_peak_gib": [
+    15.22
+   ],
+   "host_peak_gib": [
+    25.865
+   ],
+   "pauses": [
+    41
+   ],
+   "generations": "generations/flip24_b1229_s4158.parquet"
+  },
+  {
+   "name": "flip24_b1229_s42",
+   "tag": "lcb_flip24_b1229_s42_20261130T122430Z",
+   "problems": "flip24",
+   "budget": 1229,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 9,
+   "solved_trained": 6,
+   "solved_held_out": 3,
+   "of": 24,
+   "generated_tokens": 1255672,
+   "thinking_tokens": 1210631,
+   "answer_tokens": 45041,
+   "requests_ended_by_hard_nudge": 7,
+   "requests_cut_off_at_cap": 4,
+   "picks_outside_keep_set": 0.616,
+   "picks_rescued": 0.0806,
+   "picks_dropped": 0.5353,
+   "rescues_on_gpu": 0.676,
+   "cpu_rescues_taken_over_by_gpu": 2407,
+   "gpu_peak_gib": [
+    15.189
+   ],
+   "host_peak_gib": [
+    26.033
+   ],
+   "pauses": [
+    41
+   ],
+   "generations": "generations/flip24_b1229_s42.parquet"
+  },
+  {
+   "name": "flip24_b1638_s1234",
+   "tag": "lcb_flip24_b1638_s1234_20261130T030844Z",
+   "problems": "flip24",
+   "budget": 1638,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 13,
+   "solved_trained": 8,
+   "solved_held_out": 5,
+   "of": 24,
+   "generated_tokens": 1263802,
+   "thinking_tokens": 1222892,
+   "answer_tokens": 40910,
+   "requests_ended_by_hard_nudge": 8,
+   "requests_cut_off_at_cap": 3,
+   "picks_outside_keep_set": 0.5284,
+   "picks_rescued": 0.0675,
+   "picks_dropped": 0.4609,
+   "rescues_on_gpu": 0.677,
+   "cpu_rescues_taken_over_by_gpu": 172,
+   "gpu_peak_gib": [
+    15.189
+   ],
+   "host_peak_gib": [
+    26.02
+   ],
+   "pauses": [
+    43
+   ],
+   "generations": "generations/flip24_b1638_s1234.parquet"
+  },
+  {
+   "name": "flip24_b1638_s4158",
+   "tag": "lcb_flip24_b1638_s4158_20261130T055423Z",
+   "problems": "flip24",
+   "budget": 1638,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 13,
+   "solved_trained": 9,
+   "solved_held_out": 4,
+   "of": 24,
+   "generated_tokens": 1254368,
+   "thinking_tokens": 1202599,
+   "answer_tokens": 51769,
+   "requests_ended_by_hard_nudge": 9,
+   "requests_cut_off_at_cap": 4,
+   "picks_outside_keep_set": 0.5315,
+   "picks_rescued": 0.0673,
+   "picks_dropped": 0.4642,
+   "rescues_on_gpu": 0.67,
+   "cpu_rescues_taken_over_by_gpu": 863,
+   "gpu_peak_gib": [
+    15.22
+   ],
+   "host_peak_gib": [
+    25.896
+   ],
+   "pauses": [
+    41
+   ],
+   "generations": "generations/flip24_b1638_s4158.parquet"
+  },
+  {
+   "name": "flip24_b1638_s42",
+   "tag": "lcb_flip24_b1638_s42_20261130T030844Z",
+   "problems": "flip24",
+   "budget": 1638,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 7,
+   "solved_trained": 4,
+   "solved_held_out": 3,
+   "of": 24,
+   "generated_tokens": 1314144,
+   "thinking_tokens": 1261922,
+   "answer_tokens": 52222,
+   "requests_ended_by_hard_nudge": 13,
+   "requests_cut_off_at_cap": 7,
+   "picks_outside_keep_set": 0.5252,
+   "picks_rescued": 0.0668,
+   "picks_dropped": 0.4584,
+   "rescues_on_gpu": 0.675,
+   "cpu_rescues_taken_over_by_gpu": 510,
+   "gpu_peak_gib": [
+    15.189
+   ],
+   "host_peak_gib": [
+    25.774
+   ],
+   "pauses": [
+    41
+   ],
+   "generations": "generations/flip24_b1638_s42.parquet"
+  },
+  {
+   "name": "flip24_b2048_s1234",
+   "tag": "lcb_flip24_b2048_s1234_20261129T211715Z",
+   "problems": "flip24",
+   "budget": 2048,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 13,
+   "solved_trained": 7,
+   "solved_held_out": 6,
+   "of": 24,
+   "generated_tokens": 1225057,
+   "thinking_tokens": 1186403,
+   "answer_tokens": 38654,
+   "requests_ended_by_hard_nudge": 8,
+   "requests_cut_off_at_cap": 2,
+   "picks_outside_keep_set": 0.4615,
+   "picks_rescued": 0.0571,
+   "picks_dropped": 0.4045,
+   "rescues_on_gpu": 0.673,
+   "cpu_rescues_taken_over_by_gpu": 152,
+   "gpu_peak_gib": [
+    15.187
+   ],
+   "host_peak_gib": [
+    25.984
+   ],
+   "pauses": [
+    42
+   ],
+   "generations": "generations/flip24_b2048_s1234.parquet"
+  },
+  {
+   "name": "flip24_b2048_s4158",
+   "tag": "lcb_flip24_b2048_s4158_20261130T001528Z",
+   "problems": "flip24",
+   "budget": 2048,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 8,
+   "solved_trained": 3,
+   "solved_held_out": 5,
+   "of": 24,
+   "generated_tokens": 1310368,
+   "thinking_tokens": 1265852,
+   "answer_tokens": 44516,
+   "requests_ended_by_hard_nudge": 11,
+   "requests_cut_off_at_cap": 5,
+   "picks_outside_keep_set": 0.4594,
+   "picks_rescued": 0.0564,
+   "picks_dropped": 0.403,
+   "rescues_on_gpu": 0.671,
+   "cpu_rescues_taken_over_by_gpu": 448,
+   "gpu_peak_gib": [
+    15.187
+   ],
+   "host_peak_gib": [
+    26.023
+   ],
+   "pauses": [
+    43
+   ],
+   "generations": "generations/flip24_b2048_s4158.parquet"
+  },
+  {
    "name": "flip24_b2048_s42",
    "tag": "lcb_flip24_b2048_s42_20261129T150203Z",
    "problems": "flip24",
@@ -908,6 +1172,72 @@
    "generations": "generations/flip24_b2048_s42.parquet"
   },
   {
+   "name": "flip24_b2458_s1234",
+   "tag": "lcb_flip24_b2458_s1234_20261129T211715Z",
+   "problems": "flip24",
+   "budget": 2458,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 11,
+   "solved_trained": 6,
+   "solved_held_out": 5,
+   "of": 24,
+   "generated_tokens": 1348557,
+   "thinking_tokens": 1294336,
+   "answer_tokens": 54221,
+   "requests_ended_by_hard_nudge": 8,
+   "requests_cut_off_at_cap": 4,
+   "picks_outside_keep_set": 0.3984,
+   "picks_rescued": 0.047,
+   "picks_dropped": 0.3514,
+   "rescues_on_gpu": 0.657,
+   "cpu_rescues_taken_over_by_gpu": 627,
+   "gpu_peak_gib": [
+    15.187
+   ],
+   "host_peak_gib": [
+    25.765
+   ],
+   "pauses": [
+    45
+   ],
+   "generations": "generations/flip24_b2458_s1234.parquet"
+  },
+  {
+   "name": "flip24_b2458_s4158",
+   "tag": "lcb_flip24_b2458_s4158_20261129T235501Z",
+   "problems": "flip24",
+   "budget": 2458,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 16,
+   "solved_trained": 9,
+   "solved_held_out": 7,
+   "of": 24,
+   "generated_tokens": 1335238,
+   "thinking_tokens": 1283442,
+   "answer_tokens": 51796,
+   "requests_ended_by_hard_nudge": 12,
+   "requests_cut_off_at_cap": 6,
+   "picks_outside_keep_set": 0.3963,
+   "picks_rescued": 0.0469,
+   "picks_dropped": 0.3495,
+   "rescues_on_gpu": 0.664,
+   "cpu_rescues_taken_over_by_gpu": 133,
+   "gpu_peak_gib": [
+    15.187
+   ],
+   "host_peak_gib": [
+    25.888
+   ],
+   "pauses": [
+    44
+   ],
+   "generations": "generations/flip24_b2458_s4158.parquet"
+  },
+  {
    "name": "flip24_b2458_s42",
    "tag": "lcb_flip24_b2458_s42_20261129T150203Z",
    "problems": "flip24",
@@ -939,6 +1269,171 @@
     43
    ],
    "generations": "generations/flip24_b2458_s42.parquet"
+  },
+  {
+   "name": "flip24_b410_s42",
+   "tag": "lcb_flip24_b410_s42_20261130T083600Z",
+   "problems": "flip24",
+   "budget": 410,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 2,
+   "solved_trained": 2,
+   "solved_held_out": 0,
+   "of": 24,
+   "generated_tokens": 1295165,
+   "thinking_tokens": 1125427,
+   "answer_tokens": 169738,
+   "requests_ended_by_hard_nudge": 11,
+   "requests_cut_off_at_cap": 14,
+   "picks_outside_keep_set": 0.9551,
+   "picks_rescued": 0.11,
+   "picks_dropped": 0.8451,
+   "rescues_on_gpu": 0.574,
+   "cpu_rescues_taken_over_by_gpu": 1033,
+   "gpu_peak_gib": [
+    15.189
+   ],
+   "host_peak_gib": [
+    25.971
+   ],
+   "pauses": [
+    38
+   ],
+   "generations": "generations/flip24_b410_s42.parquet"
+  },
+  {
+   "name": "flip24_b614_s42",
+   "tag": "lcb_flip24_b614_s42_20261130T122430Z",
+   "problems": "flip24",
+   "budget": 614,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 5,
+   "solved_trained": 3,
+   "solved_held_out": 2,
+   "of": 24,
+   "generated_tokens": 1201239,
+   "thinking_tokens": 1112906,
+   "answer_tokens": 88333,
+   "requests_ended_by_hard_nudge": 9,
+   "requests_cut_off_at_cap": 9,
+   "picks_outside_keep_set": 0.8097,
+   "picks_rescued": 0.1032,
+   "picks_dropped": 0.7065,
+   "rescues_on_gpu": 0.628,
+   "cpu_rescues_taken_over_by_gpu": 1613,
+   "gpu_peak_gib": [
+    15.189
+   ],
+   "host_peak_gib": [
+    25.734
+   ],
+   "pauses": [
+    38
+   ],
+   "generations": "generations/flip24_b614_s42.parquet"
+  },
+  {
+   "name": "flip24_b819_s1234",
+   "tag": "lcb_flip24_b819_s1234_20261130T151429Z",
+   "problems": "flip24",
+   "budget": 819,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 1,
+   "solved": 7,
+   "solved_trained": 5,
+   "solved_held_out": 2,
+   "of": 24,
+   "generated_tokens": 1192139,
+   "thinking_tokens": 1125447,
+   "answer_tokens": 66692,
+   "requests_ended_by_hard_nudge": 7,
+   "requests_cut_off_at_cap": 7,
+   "picks_outside_keep_set": 0.7302,
+   "picks_rescued": 0.0954,
+   "picks_dropped": 0.6348,
+   "rescues_on_gpu": 0.661,
+   "cpu_rescues_taken_over_by_gpu": 147,
+   "gpu_peak_gib": [
+    15.189
+   ],
+   "host_peak_gib": [
+    26.084
+   ],
+   "pauses": [
+    38
+   ],
+   "generations": "generations/flip24_b819_s1234.parquet"
+  },
+  {
+   "name": "flip24_b819_s4158",
+   "tag": "lcb_flip24_b819_s4158_20261130T175724Z",
+   "problems": "flip24",
+   "budget": 819,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 1,
+   "solved": 3,
+   "solved_trained": 2,
+   "solved_held_out": 1,
+   "of": 24,
+   "generated_tokens": 1217366,
+   "thinking_tokens": 1130871,
+   "answer_tokens": 86495,
+   "requests_ended_by_hard_nudge": 9,
+   "requests_cut_off_at_cap": 10,
+   "picks_outside_keep_set": 0.7569,
+   "picks_rescued": 0.0957,
+   "picks_dropped": 0.6612,
+   "rescues_on_gpu": 0.642,
+   "cpu_rescues_taken_over_by_gpu": 454,
+   "gpu_peak_gib": [
+    15.22
+   ],
+   "host_peak_gib": [
+    25.933
+   ],
+   "pauses": [
+    42
+   ],
+   "generations": "generations/flip24_b819_s4158.parquet"
+  },
+  {
+   "name": "flip24_b819_s42",
+   "tag": "lcb_flip24_b819_s42_20261130T083600Z",
+   "problems": "flip24",
+   "budget": 819,
+   "seed": 42,
+   "code": "this release",
+   "servers": 1,
+   "solved": 8,
+   "solved_trained": 5,
+   "solved_held_out": 3,
+   "of": 24,
+   "generated_tokens": 1184568,
+   "thinking_tokens": 1117607,
+   "answer_tokens": 66961,
+   "requests_ended_by_hard_nudge": 7,
+   "requests_cut_off_at_cap": 6,
+   "picks_outside_keep_set": 0.7276,
+   "picks_rescued": 0.0948,
+   "picks_dropped": 0.6329,
+   "rescues_on_gpu": 0.659,
+   "cpu_rescues_taken_over_by_gpu": 850,
+   "gpu_peak_gib": [
+    15.189
+   ],
+   "host_peak_gib": [
+    25.758
+   ],
+   "pauses": [
+    40
+   ],
+   "generations": "generations/flip24_b819_s42.parquet"
   }
  ]
 }

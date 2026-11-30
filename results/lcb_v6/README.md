@@ -18,7 +18,7 @@ re-scored with lighteval, without a GPU.
 | `research_b5018_s<seed>` | budget 5,018 (49%), research code. Outcomes only |
 | `b5018_s<seed>` | budget 5,018 (49%), this release, all 175 problems |
 | `b3482_s<seed>` | budget 3,482 (34%), this release, all 175 problems |
-| `flip24_b<budget>_s<seed>` | the 24 problems of [runners/lcb/flip24.json](../../runners/lcb/flip24.json) at budgets from 2,048 (20%) to 6,451 (63%). 20% and 24% have seed 42 only |
+| `flip24_b<budget>_s<seed>` | the 24 problems of [runners/lcb/flip24.json](../../runners/lcb/flip24.json) at thirteen budgets from 410 (4%) to 6,451 (63%); 410 and 614 with seed 42 only |
 
 Seeds are 42, 1234 and 4158. Every run is one server boot, or one per GPU when a run used two; `runs.json` has the
 number. The research code is the code base the method was developed in
