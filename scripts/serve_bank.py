@@ -93,6 +93,9 @@ def main():
                         help='the first think block is a midrun selection too, from the prefill read')
     parser.add_argument('--ladder', default=None,
                         help="think-end ladder spec (config/ladder.json) attached to every thinking request; 'off': none")
+    parser.add_argument('--embed-on-host', action='store_true',
+                        help='keep the token-embedding table in pinned host RAM (read by the GPU over PCIe); the '
+                             'GPU memory it frees goes to the expert bank')
     parser.add_argument('--routing-log', action='store_true',
                         help='verification only: log every decode step\'s router picks and their fate for '
                              'tests/check_rescue_log.py (slower; not for benchmarks)')
@@ -109,6 +112,17 @@ def main():
                              'against the measured prefill working set, and that is KV capacity')
     parser.add_argument('--host-tier-gib', type=float, default=14.0)
     parser.add_argument('--kv-cache-memory-bytes', type=int, required=True)
+    parser.add_argument('--kv-cache-dtype', default=None,
+                        help="vLLM's --kv-cache-dtype for the attention layers' KV cache (e.g. fp8); the gated-DeltaNet "
+                             "state keeps the model's dtype. Default: the model's dtype")
+    parser.add_argument('--kv-cache-dtype-skip-layers', default=None,
+                        help="vLLM's --kv-cache-dtype-skip-layers: comma-separated layer indices whose KV cache keeps the "
+                             "model's dtype under --kv-cache-dtype")
+    parser.add_argument('--flashinfer-workspace-bytes', type=int, default=None,
+                        help="size of the FlashInfer attention workspace vLLM allocates once on the GPU "
+                             "(VLLM_FLASHINFER_WORKSPACE_BUFFER_SIZE; vLLM's default is 394 MiB, sized for large "
+                             "batches). Used by the attention backend vLLM picks for an FP8 KV cache on sm_86. "
+                             "Default: vLLM's")
     parser.add_argument('--gpu-experts', type=int, default=None,
                         help='paged decode: this many of the budget in VRAM')
     parser.add_argument('--cpu-experts', default=None,
@@ -171,6 +185,7 @@ def main():
                           gpu_experts=args.gpu_experts, cpu_experts=cpu_experts, cpu_rescue=args.cpu_rescue,
                           midrun_every=args.midrun_every, midrun_weight=args.midrun_weight,
                           midrun_at_prefill=args.midrun_at_prefill, routing_log=args.routing_log,
+                          embed_on_host=args.embed_on_host,
                           ladder=None if args.ladder is None else str(Path(args.ladder).resolve()),
                           midrun_bundle=None if args.midrun_bundle is None else str(args.midrun_bundle.resolve()))
     scheduler = args.scheduler_cls or (ASYNC_SCHEDULER if args.async_scheduling else SCHEDULER)
@@ -181,6 +196,9 @@ def main():
         '--served-model-name', args.served_model_name, '--host', args.host, '--port', str(args.port),
         '--tensor-parallel-size', '1', '--dtype', 'bfloat16', '--language-model-only',
         '--kv-cache-memory-bytes', str(args.kv_cache_memory_bytes),
+        *(['--kv-cache-dtype', args.kv_cache_dtype] if args.kv_cache_dtype else []),
+        *(['--kv-cache-dtype-skip-layers', *args.kv_cache_dtype_skip_layers.split(',')]
+          if args.kv_cache_dtype_skip_layers else []),
         '--max-model-len', str(args.max_model_len), '--max-num-seqs', str(args.max_num_seqs),
         '--max-num-batched-tokens', str(args.max_num_batched_tokens), '--no-enable-prefix-caching',
         '--no-enable-flashinfer-autotune', '--moe-backend', backend.VLLM_MOE_BACKEND,
@@ -196,6 +214,9 @@ def main():
               'claim_type': 'measured', 'started_at_utc': datetime.now(timezone.utc).isoformat(),
               'command': command, 'expert': vars(expert),
               'max_model_len': args.max_model_len, 'max_num_batched_tokens': args.max_num_batched_tokens,
+              'kv_cache_dtype': args.kv_cache_dtype or 'auto',
+              'kv_cache_dtype_skip_layers': args.kv_cache_dtype_skip_layers or '',
+              'flashinfer_workspace_bytes': args.flashinfer_workspace_bytes,
               'kv_cache_memory_bytes': args.kv_cache_memory_bytes, 'async_scheduling': args.async_scheduling,
               'audit': args.audit, 'worker_cls': args.worker_cls, 'scheduler_cls': scheduler,
               'versions': {n: version(n) for n in ('vllm', 'torch', 'flashinfer-python')},
@@ -226,7 +247,9 @@ def main():
         env = {**os.environ, 'CUDA_VISIBLE_DEVICES': str(args.device), 'VLLM_USE_V2_MODEL_RUNNER': '0',
                **({'OMP_NUM_THREADS': str(len(taskset[2].split(',')))} if taskset else {}),
                'VLLM_SERVER_DEV_MODE': '1', 'VLLM_ENABLE_STARTUP_PLAN': '0', 'PYTHONPATH': str(ROOT),
-               'PATH': f"{home_paths.venv() / 'bin'}:{os.environ['PATH']}", 'TORCHINDUCTOR_COMPILE_THREADS': '1'}
+               'PATH': f"{home_paths.venv() / 'bin'}:{os.environ['PATH']}", 'TORCHINDUCTOR_COMPILE_THREADS': '1',
+               **({'VLLM_FLASHINFER_WORKSPACE_BUFFER_SIZE': str(args.flashinfer_workspace_bytes)}
+                  if args.flashinfer_workspace_bytes else {})}
         with paths['server.log'].open('x') as log:
             server = subprocess.Popen(host.wrap(command), cwd=ROOT,
                                       env={**env, **run_env(paths['patch.jsonl'], paths['selection'],

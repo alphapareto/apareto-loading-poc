@@ -282,9 +282,12 @@ checkpoint and the bundles against their manifests, then serves one warm-up requ
 ## 8. What is checked, and when
 
 - **Every boot:** vLLM tree = stock manifest; store header = checkpoint; bundles = their manifests; bank + KV +
-  activation reserve + margin fit the free GPU memory, to the byte; the rescue's whole-store host tier; one
-  warm-up request.
+  activation reserve + margin fit the free GPU memory, to the byte; the rescue's whole-store host tier; the tap
+  capture in the compiled forward (the worker overrides `compile_or_warm_up_model` to run it right after vLLM's own
+  warm-up, on the compiled model a prefill uses: two forwards with no rows to read must leave the taps' flags as they
+  were, else the server refuses to boot); one warm-up request.
 - **Every selection:** the keep-set has exactly the budget's size and the quota's per-layer counts.
 - **Offline gates** (`tests/`): the quota at every budget (`test_quota.py`), the bundles (`check_bundles.py`),
+  the tap capture compiled with two taps in one graph (`test_tap_capture.py`),
   the CPU-expert and rescue kernels against their references (`nvfp4/test_cpu_experts.py`), and a
   served run's rescues against the rule (`check_rescue_log.py`, on a run booted with `--routing-log`).

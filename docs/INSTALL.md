@@ -52,7 +52,7 @@ export APARETO_MODEL=/path/to/q4int-checkpoint APARETO_STORES=/mnt/nvme/apareto/
 python3 scripts/serve.py --profile code-8gb-q4int --device 0
 ```
 
-`code-8gb-q4int` is sized on an RTX 3070 Ti (8 GB, i5-6400 with 4 cores): 64k context, 1,680 expert slots, the CPU
+`code-8gb-q4int` is sized on an RTX 3070 Ti (8 GB, i5-6400 with 4 cores): 64k context, 2,300 expert slots (the embedding table in host RAM), the CPU
 experts on 3 cores ([RUNNING.md](RUNNING.md#an-8-gb-sm_86-card-with-a-q4int-checkpoint); design choices, memory budget,
 verification and results in [Q4INT-RUNNING.md](Q4INT-RUNNING.md)). On a machine with more than
 one GPU model, set `CUDA_DEVICE_ORDER=PCI_BUS_ID` so CUDA's device numbers match `nvidia-smi`'s, which `--device` uses.

@@ -45,6 +45,7 @@ the published LiveCodeBench numbers were measured with; other settings are your 
 | `--cpu-experts` | `cores=auto:2,absent=gpu` | the rescue's CPU path: the last 2 cores of the server's affinity, reserved for it |
 | `--ladder` | `config/ladder.json` | nudging, and the ladder that schedules it ([HOW-IT-WORKS.md §5](HOW-IT-WORKS.md#5-nudging)); `off` turns it off |
 | `--think-bundle`, `--midrun-bundle`, `--answer-bundle` | `artifacts/code/…` | the R\* bundles |
+| `--embed-on-host` | off | keeps the token-embedding table (0.95 GiB) in pinned host RAM, read by the GPU over PCIe; the freed GPU memory goes to the expert bank (`--gpu-experts`). Measured on PCIe 3.0 x4: +3 µs per decode token, +1.3 ms per 1,024-token prefill chunk; the rows are bitwise the same |
 | `--routing-log` | off | verification only: logs every decode step's router picks for `tests/check_rescue_log.py` |
 | `--async-scheduling` | on | vLLM's asynchronous scheduling. Set by the profile (`"async_scheduling": true`); there is no command-line switch to turn it off |
 | `--enforce-eager` | off | run without `torch.compile` and CUDA graphs: slower, for measurements that need module hooks |
@@ -229,17 +230,17 @@ python3 scripts/serve.py --profile code-8gb-q4int --device 4
 ```
 
 The profile keeps the benchmark's 64k context (65,737 tokens, 16-bit KV, 1.4 GB) and budget 3,482, with
-`--gpu-experts 1680 --gpu-margin-bytes 41943040 --activation-reserve-bytes 41000000
---cpu-experts cores=auto:3,absent=cpu,admit=off` and the code profiles' rescue rule. A Q4INT expert record is
+`--gpu-experts 2300 --embed-on-host --gpu-margin-bytes 41943040 --activation-reserve-bytes 41000000
+--cpu-experts cores=auto:3,absent=cpu,admit=off,timeout_us=4000,per_pair_us=500` and the code profiles' rescue rule. A Q4INT expert record is
 1,634,304 bytes.
 
 | | value (measured, 3 boots unless stated) |
 |---|---|
-| GPU free after the dense weights | 4,239,523,840 B |
-| free at the peak, 1,680 slots | 49.1 to 63.1 MiB over 7 boots (full 1,024-token prefill chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt); the spread is between boots, so the margin is 40 MiB ([Q4INT-RUNNING.md](Q4INT-RUNNING.md#3-memory-budget-of-an-8-gb-card-at-64k-context)) |
-| host RAM peak of the server | 21.4 to 21.5 GB |
-| decode | 47.6 tokens/s thinking, median per request over the flip24 runs (2 boots, 48 requests); 26.0 tokens/s after a 31k-token prompt in a stress boot |
-| CPU experts | about 2.9 per layer and token including rescues; timeouts on about 0.5% of layer calls |
+| GPU free after the dense weights | 5,791,416,320 B with the embedding table in host RAM (4,239,523,840 B on the GPU) |
+| free at the peak, 2,300 slots | 61.1 to 71.1 MiB over 3 boots (1,680 slots with the table on the GPU: 49.1 to 63.1 MiB over 7 boots (full 1,024-token prefill chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt); the spread is between boots, so the margin is 40 MiB ([Q4INT-RUNNING.md](Q4INT-RUNNING.md#3-memory-budget-of-an-8-gb-card-at-64k-context)) |
+| host RAM peak of the server | 22.6 GB (21.4 to 21.5 GB with the table on the GPU) |
+| decode | with 1,680 slots: 47.6 tokens/s thinking, median per request over the flip24 runs (2 boots, 48 requests). On the stress requests (1 boot each): 30.7 -> 48.6 tokens/s with a 6k-token prompt and 27.3 -> 42.9 after a 31k-token prompt, 1,680 -> 2,300 slots |
+| CPU experts | per layer and token, including rescues: about 2.9 with 1,680 slots, 1.86 with 2,300 |
 
 On a 4-core CPU the CPU experts get 3 cores: with all 4, every layer call took about 6 ms whatever the number of
 experts (the expert threads spin and starve the server's own threads); with 3, one expert takes 93 µs, four 278 µs,
@@ -254,7 +255,7 @@ The value is a comma-separated list:
 | `cores` | `auto:N`, or a list such as `4-7` or `6;7` | the cores the CPU expert threads run on, kept free of vLLM's own threads. `auto:N` takes the last N cores of the server's affinity and needs at least one more core for vLLM |
 | `absent` | `gpu` (profile `code`), `cpu` | what happens to an expert of the keep-set that is not in GPU memory: `gpu` reads it from host RAM and computes it on the GPU; `cpu` computes it on the CPU |
 | `admit` | `on` (default), `off` | `on` copies such experts into GPU memory during decode, replacing others; `off` leaves the contents of GPU memory unchanged during decode |
-| `timeout_us`, `per_pair_us` | 1,000 and 150 | the GPU waits `timeout_us` plus `per_pair_us` per (token, expert) pair for the CPU's result, then computes it itself |
+| `timeout_us`, `per_pair_us` | 1,000 and 150 | the GPU waits `timeout_us` plus `per_pair_us` per (token, expert) pair for the CPU's result, then computes it itself. When the CPU computes a large share of the keep-set, these defaults time out often and the fallback reads weights over PCIe: on an 8 GB sm_86 card with a 4-core CPU, `timeout_us=4000,per_pair_us=500` took timeouts from 0.44% to 0.02% of layer calls and decode from 56 to 71 tokens/s ([Q4INT-RUNNING.md](Q4INT-RUNNING.md#decode-speed-on-flip24-prompts-the-cpu-paths-timeout-and-parallel-requests)) |
 
 The `code` profile's setting, `cores=auto:2,absent=gpu`, uses the CPU for the rescue rule only. The other
 profiles use `cores=auto:6,absent=cpu,admit=off`, the fastest of the variants measured.

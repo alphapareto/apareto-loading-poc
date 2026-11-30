@@ -37,6 +37,10 @@ The features are 16 taps, each read on 8 rows (`apareto_loader/taps.py`: `TAPS`,
 Concatenated in that order, row-major, they give 6 × 8 × 2,048 + 10 × 8 × 1,024 = **180,224** fp16 values.
 `TapCapture.attach` registers the forward hooks; a small Triton kernel copies the 8 rows inside the compiled
 graph, and `TapCapture.collect` returns the vector. A read with a missing row or a non-finite value is rejected.
+The kernel's custom op is handed the whole feature and flag buffers and the tap's position in them, never a slice:
+with the auto-functionalization vLLM compiles with, a mutated slice of a buffer another op has already modified is
+cloned wrongly (PyTorch issue 202822), which wrote uninitialised memory into `kvl27`'s flags, the one layer with two
+taps. The features were not affected. Every boot checks the compiled forward for it (`TapCapture.check_compiled`).
 
 **Which 8 rows.** The rows are a fixed spacer of 8 tokens (`spacer_token_ids` in each bundle's
 `read_contract.json`). There are three read points:

@@ -2,7 +2,8 @@
 
 Order:
 1. Native dense weights (attention, GDN, shared experts, embeddings). Routed experts are never loaded natively,
-   nor read from the checkpoint (skipped by name in _get_weights_iterator).
+   nor read from the checkpoint (skipped by name in _get_weights_iterator). With embed_on_host the token-embedding
+   table then moves to pinned host RAM (host_embedding.py), before the bank is sized, so the bank gets that memory.
 2. The bank, sized for the budget (bank.bank_minimum) or to gpu_experts (paged decode), and
    allocated before vLLM's memory profiling so its KV sizing accounts for it. The fit check is in exact bytes:
    free memory now >= bank + KV + activation reserve + margin (no utilization fraction).
@@ -64,7 +65,12 @@ class BankModelLoader(DefaultModelLoader):
         self._init_ep_weight_filter(model_config)
         model.load_weights((name, tensor) for name, tensor in self.get_all_weights(model_config, model)
                            if EXPERT_RE.fullmatch(name) is None)
+        embedding = None
+        if config.embed_on_host:
+            from .host_embedding import move_to_host
+            embedding = move_to_host(model)
         self._attach_bank(model, model_config, native, config, ranking)
+        model.apareto_load_report['embed_on_host'] = embedding
 
     def _attach_bank(self, model, model_config, native, config, ranking):
         modules = {m.apareto_layer: m for m in model.modules() if isinstance(m, BankRoutedExperts)}

@@ -104,6 +104,9 @@ class ExpertConfig:
     # Verification only: write each request's pre-mask router top-8 per decode step, each pick's fate (kept, dropped,
     # rescued) and its static think cut ($APARETO_HOME/results/<tag>_selection/routing/), for the offline rescue-rule check.
     routing_log: bool = False
+    # The token-embedding table in pinned host RAM, read by the GPU across PCIe (vllm027/host_embedding.py); the GPU
+    # memory it frees goes to the expert bank. False: vLLM keeps it on the GPU.
+    embed_on_host: bool = False
 
     def __post_init__(self):
         integer(self.budget, "expert budget", 1)

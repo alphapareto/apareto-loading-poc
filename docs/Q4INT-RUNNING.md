@@ -123,25 +123,30 @@ physical                                                     8,192 MiB
 ├─ driver reserved                                             352 MiB   measured
 └─ addressable                                               7,840 MiB   measured
 
- at the peak:
- dense weights                                              ~2,867 MiB   arithmetic
-   lm_head 970 · embed_tokens 970 · DeltaNet 508 · shared experts 241 · attention 135 · norms, routers 40
- CUDA context, workspaces, compile state                      ~930 MiB   derived (3,797 used before the bank)
- expert bank: 1,680 slots × 1,634,304 B                      2,618 MiB   measured
+ at the peak, with the token-embedding table in pinned host RAM (embed_on_host, the profile's setting):
+ dense weights on the GPU                                   ~1,897 MiB   arithmetic
+   lm_head 970 · DeltaNet 508 · shared experts 241 · attention 135 · norms, routers 40
+   (embed_tokens, 970 MiB, in pinned host RAM, read by the GPU over PCIe)
+ expert bank: 2,300 slots × 1,634,304 B                      3,585 MiB   measured
  KV cache + DeltaNet state, 65,737 tokens, bf16              1,335 MiB   set (1,400,000,000 B)
- activations, CUDA-graph pools, CPU-path buffers               ~29 MiB   derived
- free at the peak                                           49–63 MiB    measured, 7 boots
+ CUDA context, workspaces, compile state, activations,        ~950 MiB   derived (the remainder at the peak)
+   CUDA-graph pools, CPU-path buffers
+ free at the peak                                           61–71 MiB    measured, 3 boots
 ```
+
+With the table on the GPU (the setting of the flip24 seeds 42 and 1234), 4,239,523,840 B were free after the dense
+weights and the bank held 1,680 slots, with 49 to 63 MiB free at the peak over 7 boots. Moving the table released
+1,551,892,480 B: its own 1,017,118,720 B and allocator blocks left from loading the weights.
 
 How the bank size was found: boot with stress requests that reach the worst moments (full 1,024-token prefill
 chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt), read the free memory at the peak from the
-allocator's counters (`APARETO_MEMORY_STATS`) and NVML, and add slots until about 50 MiB remain. The two agreed to
+allocator's counters (`APARETO_MEMORY_STATS`) and NVML, and add slots until about 50 MiB remain (the margin, below, is 40 MiB). The two agreed to
 the MiB; vLLM's own startup profile is far more pessimistic and is not used as a limit (as on SM120).
 
 The free memory varies between boots, not within a run: the allocator's reserved peak stays at its level after
 startup (the KV cache is reserved at boot, the CUDA-graph pools are fixed after capture), and both 8-hour flip24 runs
-ended with the 61.1 MiB they had after the first request. Over 7 boots with 1,680 slots the minimum was 49.1 to 63.1
-MiB. The launcher stops the server when the sampled NVML peak passes the addressable memory minus
+ended with the 61.1 MiB they had after the first request. Over 7 boots with 1,680 slots (table on the GPU) the
+minimum was 49.1 to 63.1 MiB; over 3 boots with 2,300 slots (table in host RAM), 61.1 to 71.1 MiB. The launcher stops the server when the sampled NVML peak passes the addressable memory minus
 `gpu_margin_bytes` (`scripts/serve_bank.py`), so the margin has to sit below that spread: with 50 MiB one boot was
 stopped at 49.1 MiB; the profile uses 40 MiB.
 
@@ -149,10 +154,25 @@ The KV cache of this model, in vLLM's layout: ten pools, each shared by one full
 layers, in blocks of 1,114,112 B (the DeltaNet state's size). DeltaNet takes one block per layer and request at any
 length; full attention holds 544 tokens per block in bf16. So the KV bytes are (3 + ⌈context / 544⌉) × 10 ×
 1,114,112: 735.3 MB at 33,737 tokens (measured), 1,381.5 MB at 65,737. An FP8 KV cache for the full-attention
-layers only (the DeltaNet state stays bf16, its errors would accumulate) would hold 1,088 tokens per block: 713 MB at
-65,737 tokens, about 409 more bank slots (predicted, not measured; on sm_86 it also changes vLLM's attention backend).
+layers only (the DeltaNet state stays bf16, its errors would accumulate) holds 1,072 tokens per block in vLLM's
+layout: 65 blocks, 720 MB for 64k tokens (measured). On sm_86 it changes vLLM's attention backend to FlashInfer;
+with its workspace cut to 64 MiB the profile `code-8gb-q4int-fp8` fits 2,630 slots with two requests (§5).
 
-Host RAM: the host tier pins the whole Q4INT store (15.6 GiB); the server's peak was 21.4 to 21.5 GB.
+Host RAM: the host tier pins the whole Q4INT store (15.6 GiB) and, with embed_on_host, the embedding table
+(0.95 GiB); the server's peak was 22.6 GB (21.4 to 21.5 GB with the table on the GPU).
+
+### The token-embedding table in host RAM
+
+The table is read one row per token, so it does not need GPU memory. With `--embed-on-host`
+(`vllm027/host_embedding.py`) the loader copies it to pinned host RAM right after vLLM has loaded the dense weights
+and before the bank is sized, and makes the parameter's storage that host copy: it stays a CUDA tensor of the same
+shape and dtype, so vLLM's compiled forward and its CUDA graphs read it with the same `F.embedding`, across PCIe.
+Measured on this machine (inside `torch.compile` and a CUDA graph): one decode token's lookup 2.8 -> 6.0 µs, a
+1,024-token prefill chunk 34 µs -> 1.31 ms, the rows bitwise equal (`tests/test_host_embedding.py`). The 620 extra
+slots move experts from the CPU to the GPU. On the stress requests, one boot each: CPU experts per layer and token
+2.83 -> 1.86, CPU timeouts 1,591 -> 729, thinking decode 30.7 -> 48.6 tokens/s with a 6k-token prompt and 27.3 ->
+42.9 tokens/s after a 31k-token prompt. The output head (also 0.95 GiB) stays on the GPU: it is read in full every
+token.
 
 ## 4. Verification
 
@@ -178,6 +198,24 @@ After the backend descriptors and the request-lifecycle changes (the code of thi
 | `tests/smoke_server.py --profile code-8gb-q4int` (value-by-value boot record, per-layer quota on every selection and refresh, HTTP 400 refusals, a request served after them) | pass |
 | `tests/check_rescue_log.py` | think agreement 0.999914, answer 1.0; no illegal rescue |
 | memory | 49.1, 51.1 and 53.1 MiB free at the peak over 3 boots |
+
+With the embedding table in host RAM and 2,300 slots (the current profile):
+
+| gate | result |
+|---|---|
+| `tests/test_host_embedding.py` | all 13 checks pass: the table's storage is the pinned host copy, lookups bitwise equal eager, under torch.compile and from a CUDA graph; tied tables refused |
+| `tests/smoke_server.py --profile code-8gb-q4int`, 2 boots | pass, both |
+| `tests/check_rescue_log.py` (stress boot) | think agreement 0.999785, answer 1.0; no illegal rescue |
+| memory, 3 boots | 61.1, 71.1 and 71.1 MiB free at the peak |
+
+With the CPU path's longer timeout (`timeout_us=4000,per_pair_us=500`, the current profile):
+
+| gate | result |
+|---|---|
+| `tests/smoke_server.py --profile code-8gb-q4int` | pass |
+| `tests/check_rescue_log.py` (stress boot) | think agreement 0.999854, answer 1.0; no illegal rescue |
+| memory, 3 boots | 61.1, 71.1 and 73.1 MiB free at the peak |
+| decode on the stress requests | 65.3 tokens/s thinking with a 6k-token prompt, 62.0 after a 31k-token prompt |
 
 The NVFP4 code was moved into `backends/nvfp4` without arithmetic changes and checked on this machine against the
 previous code: record layout, store bytes, engine state, every argument of the CUTLASS call, and the CPU-expert
@@ -224,6 +262,101 @@ Per seed 42 (measured): 8 h 20 min for the 24 problems; 13 of them thought past 
 decoded 62,634 tokens in 1,580 s (lighteval's timeout is 2,400 s); thinking decode 47.6 tokens/s median per request,
 the answer phase 50.8 tokens/s; no server error.
 
+### Decode speed on flip24 prompts: the CPU path's timeout, and parallel requests
+
+Measured afterwards on this machine (**measured, one boot per row**): the first four flip24 problems, each prompt
+exactly as lighteval sent it (taken from seed 42's details), Red Hat's sampling (temperature 1.0, top_p 0.95, top_k
+20, presence penalty 1.5, seed 42), 2,000 generated tokens per problem, not scored. Speed and counters come from the
+server's own records.
+
+| setting | 4 problems, wall time incl. prefill | decode per request | CPU experts per layer and token | CPU timeouts (share of layer calls) |
+|---|---|---|---|---|
+| 1,680 slots, embedding on the GPU, default timeout (the seeds' setting) | — | 32.0 to 38.9 tokens/s (35.9 overall) | 2.40 | 1.07% |
+| 2,300 slots, embedding in host RAM, default timeout | 162 s, 49.4 tokens/s | 51.6 to 60.0 tokens/s | 1.56 | 0.44% |
+| the same, 2 requests at a time (2,270 slots) | 189 s, 42.2 tokens/s | 21.7 to 25.6 tokens/s | 1.63 per row | 1.55% |
+| 2,300 slots, embedding in host RAM, `timeout_us=4000,per_pair_us=500` | 132 s, 60.8 tokens/s | 68.4 to 73.2 tokens/s (70.9 overall) | 1.55 | 0.02% |
+| the same, 2 requests at a time (2,270 slots) | 108 s, 74.4 tokens/s | about 45 tokens/s | 1.59 per row | 0.02% |
+
+**The timeout.** The CPU-expert setting's defaults (`timeout_us` 1,000 plus `per_pair_us` 150 per pair) let the GPU
+give up on the CPU in about 0.5% of layer calls in the flip24 runs (seed 42: 267,208 timeouts, 834,367 expert pairs
+recomputed; seed 1234: 257,465 and 800,076) and in about 1% of the first 2,000 tokens of a problem. Each one costs
+the full wait and then a read of the pairs' weights over PCIe 3.0 x4, slower than waiting for the CPU, whose layer
+call takes 93 µs for one expert and 1,077 µs for eight. With 4,000 µs plus 500 µs per pair the GPU waits for the
+CPU in practically every call, and decode on these prompts runs at 70.9 tokens/s: about twice the seeds' setting,
+from the embedding move and the timeout together. The profile now sets `timeout_us=4000,per_pair_us=500`; the
+flip24 seeds 42 and 1234 ran with the defaults.
+
+**Parallel requests.** With two requests decoding together, the keep-sets overlap strongly (§5, the A/B/C/D
+measurement: another problem's keep-set covers 68.1% of picks against 70.6% for the problem's own), but the
+experts picked per step do not: only about 4% of the CPU's (token, expert) pairs were shared between the two rows
+(1.042 pairs per distinct expert), so the CPU's work per step almost doubles, as expected for two tokens per step.
+With the default timeout the extra CPU time turned into timeouts and PCIe fallbacks, and a two-request step took
+about 2.4 times as long as a one-request step: less throughput than one at a time. With the longer timeout two
+requests give 74.4 tokens/s in total, 22% more than one at a time with the same timeout, at about 45 tokens/s per
+request. Two parallel requests need about 40 MiB more GPU memory (more CUDA graphs and per-request buffers; 2,270
+slots instead of 2,300) and the pause arena in host RAM (server peak 25.3 GB). On flip24, where about half the
+requests think to around 60,000 tokens, two long requests exceed the shared 1.4 GB KV cache together, one is paused,
+and the time it waits counts against lighteval's 2,400 s timeout per request. Measured on whole problems with the
+FP8 KV cache below.
+
+### FP8 KV cache, two requests at once: flip24, three seeds
+
+Profile `code-8gb-q4int-fp8`: `code-8gb-q4int` with the full-attention KV cache in FP8 (`kv_cache_dtype fp8`, 720 MB
+for 64k tokens; the DeltaNet state stays bf16), FlashInfer's workspace at 64 MiB instead of its 394 MiB default
+(vLLM picks FlashInfer for FP8 KV on sm_86), the freed memory as bank slots (2,630), and two requests decoding at
+once in the shared KV cache (`max_num_seqs 2`):
+
+```bash
+PROFILE=code-8gb-q4int-fp8 bash runners/lcb/run_subset.sh 3482 42 <device>
+```
+
+Gates on the boot before the seeds (**measured, 1 boot**): server pass, NVML minimum free 67.1 MiB; rescue on a
+2,898-token think, agreement 0.999819, 0 illegal rescues; smoke (refusals, quota, refreshes) pass. Before that,
+retrieval at 58,000 tokens of context (six planted codes, two prompts): 6/6 and 6/6 with FP8, the same as bf16.
+
+| seed | run directory | solved / 24 | trained (13) | held out (11) | router picks computed | wall time |
+|---|---|---|---|---|---|---|
+| 42 | `lcb_flip24_code-8gb-q4int-fp8_b3482_s42_20261129T233030Z` | 12 | 6 | 6 | 76.6% | 4 h 44 min |
+| 1234 | `lcb_flip24_code-8gb-q4int-fp8_b3482_s1234_20261130T041458Z` | 15 | 7 | 8 | 76.5% | 4 h 39 min |
+| 4158 | `lcb_flip24_code-8gb-q4int-fp8_b3482_s4158_20261130T085401Z` | 15 | 10 | 5 | 76.4% | 4 h 40 min |
+
+**14.0 ± 1.7** solved (**measured, 3 boots**). The bf16 seeds above: 16 and 13 (14.5 ± 2.1, 2 boots); the NVFP4
+reference: 12.0 ± 2.0. The spreads overlap; three seeds of 24 problems do not separate these. The bf16 seeds also
+differ in more than the KV dtype (1,680 slots, embedding on the GPU, the default CPU timeout, one request at a
+time), so no difference here can be put on FP8 alone.
+
+Speed, from vLLM's 10-second throughput samples (**measured, 3 boots**; no server error in any run):
+
+| seed | overall | two requests decoding | one request decoding | time with two | tokens generated | pauses |
+|---|---|---|---|---|---|---|
+| 42 | 82.9 tokens/s | 94.1 | 67.1 | 58% | 1.40 M | 23 |
+| 1234 | 83.3 tokens/s | 94.1 | 67.3 | 59% | 1.38 M | 23 |
+| 4158 | 82.5 tokens/s | 92.2 | 67.8 | 60% | 1.37 M | 21 |
+
+A seed takes about 4 h 40 min against 8 h 20 min for the bf16 seeds. One request alone decodes at about 67
+tokens/s, below the 78 measured at short context, because the requests are long (attention reads the whole KV cache
+of ten layers per token). Two long requests fill the shared 64k cache together about once per problem: one is
+paused with a median of about 20,600 tokens held (16,000 to 31,000), its KV copied to host RAM and back when space
+frees (5.8 GB each way per seed). None of the 72 requests hit lighteval's timeout.
+
+Side by side, flip24 at 34%. The bf16 speeds are computed from those runs' server logs the same way (one request
+at a time, so no pauses). Both profiles generate about the same number of tokens per seed (1.36 to 1.40 M), so the
+shorter wall time is decode speed, 1.81 times the bf16 profile's:
+
+| run | solved / 24 | trained (13) | held out (11) | wall time | overall | two decoding | one decoding | pauses |
+|---|---|---|---|---|---|---|---|---|
+| FP8, seed 42 | 12 | 6 | 6 | 4 h 44 min | 82.9 tokens/s | 94.1 | 67.1 | 23 |
+| FP8, seed 1234 | 15 | 7 | 8 | 4 h 39 min | 83.3 tokens/s | 94.1 | 67.3 | 23 |
+| FP8, seed 4158 | 15 | 10 | 5 | 4 h 40 min | 82.5 tokens/s | 92.2 | 67.8 | 21 |
+| **FP8, 3 seeds** (measured, 3 boots) | **14.0 ± 1.7** | 7.7 ± 2.1 | 6.3 ± 1.5 | 4 h 41 min | 82.9 tokens/s | 93.5 | 67.4 | 22.3 |
+| bf16, seed 42 | 16 | 8 | 8 | 8 h 20 min | 45.6 tokens/s | — | 45.6 | 0 |
+| bf16, seed 1234 | 13 | 8 | 5 | 8 h 22 min | 46.0 tokens/s | — | 46.0 | 0 |
+| **bf16, 2 seeds** (measured, 2 boots) | **14.5 ± 2.1** | 8.0 ± 0.0 | 6.5 ± 2.1 | 8 h 21 min | 45.8 tokens/s | — | 45.8 | 0 |
+| **NVFP4 on SM120, 3 seeds** ([RESULTS.md](RESULTS.md#other-budgets-24-problems)) | **12.0 ± 2.0** | 7.7 ± 3.1 | 4.3 ± 2.3 | about 3 h per run | not recorded | | | |
+
+The NVFP4 runs were on an RTX 5070 Ti (seeds 42 / 1234 / 4158: 14 (11 / 3), 10 (7 / 3), 12 (5 / 7)); its wall time
+is RESULTS.md's estimate for those runs, and their decode speed on this subset is not in the docs.
+
 ### Does the prediction carry over? Router picks inside the keep-set (A/B/C/D)
 
 Measured before the serving work, with a separate probe on this checkpoint (stock transformers modules, experts
@@ -267,7 +400,7 @@ of picks computed at 34%, seed 42).
 | | here | reference |
 |---|---|---|
 | checkpoint | Q4INT W4A16 | NVFP4 |
-| keep-set on the GPU | 1,680 of 3,482; the rest and most rescues on the CPU | all (5,256 slots) |
+| keep-set on the GPU | 1,680 of 3,482 in the flip24 seeds 42 and 1234 (2,300 in the current profile, with the embedding table in host RAM); the rest and most rescues on the CPU | all (5,256 slots) |
 | arithmetic | GPU bf16 activations, CPU int8 | GPU FP4 activations, CPU int8 for rescues |
 | requests at once | 1 | up to 3 |
 | GPU margin | 40 MiB | 200 MiB |
@@ -283,6 +416,6 @@ problems is larger than any budget effect measured on SM120 (RESULTS.md).
   (§3).
 - Prefill streams every layer's experts from host RAM over PCIe; on a x4 Gen3 link a 1,024-token chunk takes a few
   seconds. Small next to minutes of decode on this benchmark.
-- About half the keep-set runs on the CPU here, so the CPU kernel and its core count set the decode speed.
-- Not done yet: the token embedding in pinned host RAM (0.95 GiB, about 620 more bank slots, predicted); an FP8 KV
-  cache for the full-attention layers (§3); the NVFP4 GPU gates on SM120 after the backend move.
+- A third of the keep-set (half with the table on the GPU) runs on the CPU here, so the CPU kernel, its core count and
+  the CPU path's timeout set the decode speed (§5).
+- Not done yet: the bf16 profile's third flip24 seed (4158); the NVFP4 GPU gates on SM120 after the backend move.

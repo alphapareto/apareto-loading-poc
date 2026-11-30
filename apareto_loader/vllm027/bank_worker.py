@@ -342,6 +342,20 @@ class BankWorker(Worker):
             bank_layer_entry(marker)
         layer.input_layernorm.register_forward_hook(entry_hook)
 
+    def compile_or_warm_up_model(self):
+        result = super().compile_or_warm_up_model()
+        self._check_tap_capture()
+        return result
+
+    @torch.inference_mode()
+    def _check_tap_capture(self):
+        """Refuse to serve when the compiled forward writes tap flags it should not (TapCapture.check_compiled):
+        one prefill-sized forward without CUDA graphs per flag pattern, through the same compiled model."""
+        from vllm.config import CUDAGraphMode
+        tokens = self.vllm_config.scheduler_config.max_num_batched_tokens
+        self.taps.check_compiled(lambda: self.model_runner._dummy_run(tokens, cudagraph_runtime_mode=CUDAGraphMode.NONE))
+        print('APARETO tap capture check: pass (flags unchanged by a compiled forward with no rows to read)', flush=True)
+
     @torch.inference_mode()
     def determine_available_memory(self):
         """Native memory and graph profiling (decode, plus a dense prefill through the profiling table)."""
