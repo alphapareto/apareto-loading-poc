@@ -207,7 +207,9 @@ static bool serve(const Req& r, Resp& o, uint32_t seq) {
 
 static void server_loop() {
     State& s = *S;
-    unsigned long long seen = *s.doorbell;
+    // start() set the doorbell to 0 before this thread existed. Reading it here instead would lose a request rung
+    // while the pool was being built: the GPU would wait out its timeout for it.
+    unsigned long long seen = 0;
     auto idle_since = std::chrono::steady_clock::now();
     while (!s.stop.load(std::memory_order_relaxed)) {
         const unsigned long long bell = *s.doorbell;
