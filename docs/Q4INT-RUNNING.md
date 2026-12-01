@@ -356,6 +356,9 @@ shorter wall time is decode speed, 1.81 times the bf16 profile's:
 The NVFP4 runs were on an RTX 5070 Ti (seeds 42 / 1234 / 4158: 14 (11 / 3), 10 (7 / 3), 12 (5 / 7)); its wall time
 is RESULTS.md's estimate for those runs, and their decode speed on this subset is not in the docs.
 
+The five Q4INT runs' outcomes, counters and stored outputs are in [results/lcb_v6](../results/lcb_v6/README.md)
+(`flip24_q4int_bf16kv_b3482_s<seed>`, `flip24_q4int_fp8kv_b3482_s<seed>`), re-scorable with `runners/lcb/rescore.sh`.
+
 ### Does the prediction carry over? Router picks inside the keep-set (A/B/C/D)
 
 Measured before the serving work, with a separate probe on this checkpoint (stock transformers modules, experts
