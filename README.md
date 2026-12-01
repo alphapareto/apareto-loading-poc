@@ -20,6 +20,10 @@ score stays roughly level down to around 29% to 34% of the experts and declines 
 The whole benchmark, at a half and at a third of the experts, is [below](#the-evidence); every budget of this
 graph is in [docs/RESULTS.md](docs/RESULTS.md#other-budgets-24-problems).
 
+Two videos explain the method:
+[Apareto Loading explained](https://www.youtube.com/watch?v=5l_N051JrLU) and
+[Midrun & Rescue](https://www.youtube.com/watch?v=N6ZVLoG_lWw).
+
 ## Why it matters
 
 A Mixture-of-Experts model routes every token through a few of its experts, and which ones differs from prompt
