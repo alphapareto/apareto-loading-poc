@@ -309,7 +309,7 @@ Every run, as problems solved of 24 (trained / held out):
 | 63% (6,451) | 14 (10 / 4) | 12 (6 / 6) | 10 (6 / 4) |
 
 - **No trend with the budget, down to 16%.** The correlation of problems solved with the budget over the 27 runs
-  from 16% up is 0.11. Straight lines fitted to those 27 runs (dashed in the figure) rise by 0.19 ± 0.33 problems per 10
+  from 16% up is 0.11. Straight lines fitted to those 27 runs rise by 0.19 ± 0.33 problems per 10
   points of budget for all 24, by 0.20 ± 0.24 for the trained problems and by −0.01 ± 0.23 for the held-out ones;
   against the picks computed the slopes are 0.22 ± 0.39, 0.22 ± 0.29 and −0.01 ± 0.28. Every slope is smaller than
   its standard error. The lowest mean is at 20% (9.7), the highest at 24% (13.7), and 16% (11.0) lies between the means at
@@ -321,6 +321,17 @@ Every run, as problems solved of 24 (trained / held out):
   three seeds gave 7, 13 and 13, at 12% they gave 9, 5 and 4. With three seeds a side this is a difference of 5
   problems against a standard error of about 2.5, so where exactly the step lies is not settled; that 4% has
   collapsed is.
+- **The shape is a rise that levels off, and the runs cannot say which one.** The figure draws two shapes fitted
+  to the 35 single runs. A saturating exponential, `level × (1 − exp(−budget / scale))`, gives for all 24 problems
+  a level of 12.0 solved and a scale of 10.9 budget points: 90% of the level at a budget of 25%, 95% at 33%. For
+  the trained problems the level is 7.0, for the held-out ones 5.0, with the same scale within a point. A
+  logarithm, `a + b × ln(budget)`, gives 2.2 more problems solved per doubling of the budget (1.2 trained, 0.9
+  held out) and no level. Compared by how well each predicts a budget left out of the fit, the exponential
+  (error 2.73 problems) and the logarithm (2.88) are both close to the runs' own noise of 2.6; a level with a
+  sharp knee (2.96), a straight line (3.27) and a constant (3.73) are worse, the last two clearly (AICc 11 and 20
+  above the best). A square root is rejected: it predicts 18.4 solved with all experts, where the dense model
+  solved 13.0 ± 1.0 (15, 12 and 12); the exponential predicts 12.0 and the logarithm 14.4. Against the picks
+  computed the two shapes coincide above 40% and neither levels off inside the measured range.
 - **The picks computed do follow the budget,** from 54% to 93% between 16% and 63%, and differ by less than one
   point between seeds. On these problems, dropping up to 46% of the router's picks did not change the score by
   more than the run-to-run noise. At 12% the dropped share is 54%, at 8% 64%, at 6% 71% and at 4% 85%. At the low

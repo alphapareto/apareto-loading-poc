@@ -5,7 +5,7 @@ repository does).
     python3 scripts/plot_results.py [name ...] [--out docs/img]
 
 Names (default: all): request_timeline, rescue_rule, pick_fate, coverage, full_runs, flip24_histogram, budget_study,
-memory_budget, pause_resume, nudging_ladder, vllm_integration, output_length.
+budget_curve, memory_budget, pause_resume, nudging_ladder, vllm_integration, output_length.
 The graphs read results/lcb_v6/outcomes.csv, results/lcb_v6/runs.json and results/coverage_nvfp4; nudging_ladder reads
 config/ladder.json; memory_budget holds the figures of docs/MEMORY.md; the drawings (request_timeline, rescue_rule,
 pause_resume, vllm_integration) are schematic and read nothing.
@@ -30,7 +30,6 @@ sys.path.insert(0, HERE)
 SURFACE, INK, INK2, MUTED, GRID, AXIS = '#fcfcfb', '#0b0b0b', '#52514e', '#898781', '#e1e0d9', '#c3c2b7'
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA, NEUTRAL = '#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#c3c2b7'
 SEATS = 10240
-FIT_FROM = 1638   # budget_study fits its lines to the runs at this budget and above
 plt.rcParams.update({
     'figure.facecolor': SURFACE, 'axes.facecolor': SURFACE, 'savefig.facecolor': SURFACE, 'font.size': 10.5,
     'font.family': 'DejaVu Sans', 'text.color': INK, 'axes.labelcolor': INK2, 'axes.edgecolor': AXIS,
@@ -46,7 +45,8 @@ def outcomes():
 
 def subset_runs():
     runs = json.load(open(os.path.join(ROOT, 'results', 'lcb_v6', 'runs.json')))['runs']
-    return [r for r in runs if r['problems'] == 'flip24']
+    # the budget study: the NVFP4 runs on SM120 (runs of another backend carry a 'backend' field and are not part of it)
+    return [r for r in runs if r['problems'] == 'flip24' and r.get('backend', 'nvfp4') == 'nvfp4']
 
 
 def by_budget(runs):
@@ -246,40 +246,78 @@ def flip24_histogram(path):
     fig.savefig(path, dpi=160, bbox_inches='tight', pad_inches=0.15)
 
 
-def budget_study(path):
-    runs = subset_runs(); groups = by_budget(runs)
+def exponential_fit(xs, ys):
+    """Least-squares y = level x (1 - exp(-x / scale)): the scale on a grid, the level in closed form."""
+    xs, ys = np.asarray(xs, float), np.asarray(ys, float)
+    best = None
+    for scale in np.geomspace(1, 500, 2000):
+        basis = 1 - np.exp(-xs / scale)
+        level = float(basis @ ys / (basis @ basis))
+        error = float(((level * basis - ys) ** 2).sum())
+        if best is None or error < best[0]:
+            best = (error, level, scale)
+    return best[1:]
+
+
+def logarithm_fit(xs, ys):
+    """Least-squares y = a + b ln x."""
+    b, a = np.polyfit(np.log(np.asarray(xs, float)), np.asarray(ys, float), 1)
+    return a, b
+
+
+BUDGET_PANELS = ((lambda r: percent(r['budget']), 'Solved against the budget', 'budget: experts in the keep-set, of 10,240'),
+                 (lambda r: 100 * (1 - r['picks_dropped']), "Solved against the router's picks computed",
+                  'router picks computed (inside the keep-set or rescued)'))
+
+
+def budget_panel(ax, runs, value, title, xlabel):
+    """One panel of the budget study: single runs, seed means, and the two fitted shapes per group."""
+    groups = by_budget(runs)
     series = (('solved', 'all 24', INK), ('solved_trained', 'trained (13)', BLUE), ('solved_held_out', 'held out (11)', ORANGE))
-    computed = lambda r: 100 * (1 - r['picks_dropped'])
-    fig, axes = plt.subplots(1, 2, figsize=(13.5, 5.2), sharey=True)
-    for ax, value, title, xlabel in ((axes[0], lambda r: percent(r['budget']), 'Solved against the budget',
-                                      'budget: experts in the keep-set, of 10,240'),
-                                     (axes[1], computed, "Solved against the router's picks computed",
-                                      'router picks computed (inside the keep-set or rescued)')):
-        px = [value(r) for r in runs]
-        centers = [statistics.mean(value(r) for r in groups[b]) for b in groups]
-        ax.scatter(px, [r['solved'] for r in runs], s=16, color=MUTED, alpha=0.55, zorder=1, linewidth=0, label='single runs, all 24')
-        fitted = [r for r in runs if r['budget'] >= FIT_FROM]   # the lines are fitted where the score is flat
-        px = [value(r) for r in fitted]
-        n = len(px); mx = sum(px) / n; sxx = sum((v - mx) ** 2 for v in px); ends = [min(px), max(px)]
-        for (key, label, color), shift in zip(series, (0, 0.3, 0.6)):
-            mean = [statistics.mean(r[key] for r in groups[b]) for b in groups]
-            spread = [statistics.stdev(r[key] for r in groups[b]) if len(groups[b]) > 1 else 0 for b in groups]
-            ax.errorbar([c + shift for c in centers], mean, yerr=spread, color=color, marker='o', markersize=6,
-                        markeredgecolor=SURFACE, markeredgewidth=1.2, capsize=3, elinewidth=1.2, label=label, zorder=3)
-            py = [r[key] for r in fitted]; my = sum(py) / n
-            slope = sum((u - mx) * (v - my) for u, v in zip(px, py)) / sxx; intercept = my - slope * mx
-            error = (sum((v - intercept - slope * u) ** 2 for u, v in zip(px, py)) / (n - 2) / sxx) ** 0.5
-            ax.plot(ends, [intercept + slope * e for e in ends], color=color, lw=1.4, linestyle=(0, (5, 3)), zorder=2,
-                    label=f'fit from {percent(FIT_FROM):.0f}% up, {label}: {10 * slope:+.2f} ± {10 * error:.2f} per 10 points')
-        labels, low = [], False     # ticks closer than 4.5 points alternate between two rows
-        for i, c in enumerate(centers):
-            low = i > 0 and c - centers[i - 1] < 4.5 and not low
-            labels.append(('\n' if low else '') + f'{c:.0f}%')
-        ax.set_xticks(centers); ax.set_xticklabels(labels, fontsize=8); ax.set_title(title, pad=10)
-        ax.set_xlabel(xlabel); ax.set_ylim(0, 28); ax.legend(loc='upper left', fontsize=7.8, ncol=2, columnspacing=1.2)
-    axes[0].set_ylabel('problems solved (mean of the seeds, bars ±1 sd)')
-    fig.suptitle(f'24 LiveCodeBench v6 problems whose outcome varies most between runs; {len(runs)} runs, one boot each',
-                 fontsize=9.5, color=INK2, x=0.01, ha='left', y=1.0)
+    px = [value(r) for r in runs]
+    centers = [statistics.mean(value(r) for r in groups[b]) for b in groups]
+    grid = np.linspace(min(px), max(px), 300)
+    ax.scatter(px, [r['solved'] for r in runs], s=16, color=MUTED, alpha=0.55, zorder=1, linewidth=0, label='single runs, all 24')
+    for key, label, color in series:
+        mean = [statistics.mean(r[key] for r in groups[b]) for b in groups]
+        spread = [statistics.stdev(r[key] for r in groups[b]) if len(groups[b]) > 1 else 0 for b in groups]
+        ax.errorbar(centers, mean, yerr=spread, color=color, marker='o', markersize=6, linestyle='none',
+                    markeredgecolor=SURFACE, markeredgewidth=1.2, capsize=3, elinewidth=1.2, label=label, zorder=3)
+        py = [r[key] for r in runs]
+        level, scale = exponential_fit(px, py); a, b = logarithm_fit(px, py)
+        ax.plot(grid, level * (1 - np.exp(-grid / scale)), color=color, lw=1.6, zorder=2,
+                label='saturating exponential' if key == 'solved' else None)
+        ax.plot(grid, a + b * np.log(grid), color=color, lw=1.4, linestyle=(0, (5, 3)), zorder=2,
+                label='logarithm' if key == 'solved' else None)
+    labels, low_row = [], False     # ticks closer than 2.5 points alternate between two rows
+    for i, c in enumerate(centers):
+        low_row = i > 0 and c - centers[i - 1] < 2.5 and not low_row
+        labels.append(('\n' if low_row else '') + f'{c:.0f}%')
+    ax.set_xticks(centers); ax.set_xticklabels(labels, fontsize=9.5); ax.set_title(title, pad=10)
+    ax.set_xlabel(xlabel); ax.set_ylim(0, 22); ax.set_yticks(range(0, 21, 5))
+    ax.legend(loc='upper left', fontsize=9.5, ncol=3, columnspacing=1.6, handlelength=2.4)
+    ax.set_ylabel('problems solved (dots: mean of the seeds, bars ±1 sd)')
+
+
+def budget_study(path):
+    runs = subset_runs()
+    fig, axes = plt.subplots(2, 1, figsize=(11.5, 11), gridspec_kw={'hspace': 0.32})
+    for ax, panel in zip(axes, BUDGET_PANELS):
+        budget_panel(ax, runs, *panel)
+    fig.suptitle(f'24 LiveCodeBench v6 problems whose outcome varies most between runs; {len(runs)} runs, one boot each.\n'
+                 'Two shapes fitted to the single runs of each group (the fitted values are in docs/RESULTS.md)',
+                 fontsize=10, color=INK2, x=0.06, ha='left', y=0.955)
+    fig.savefig(path, dpi=160, bbox_inches='tight', pad_inches=0.15)
+
+
+def budget_curve(path):
+    """The first panel of budget_study on its own."""
+    runs = subset_runs()
+    fig, ax = plt.subplots(figsize=(11.5, 5.4))
+    budget_panel(ax, runs, *BUDGET_PANELS[0])
+    ax.set_title('Problems solved against the share of experts kept', pad=30)
+    ax.text(0, 1.03, f'24 LiveCodeBench v6 problems whose outcome varies most between runs; {len(runs)} runs, one boot each',
+            transform=ax.transAxes, fontsize=9.5, color=INK2, va='bottom')
     fig.savefig(path, dpi=160, bbox_inches='tight', pad_inches=0.15)
 
 
@@ -452,7 +490,7 @@ def output_length(path):
     fig.savefig(path, dpi=160, bbox_inches='tight', pad_inches=0.15)
 
 
-FIGURES = {f.__name__: f for f in (request_timeline, rescue_rule, pick_fate, coverage, full_runs, flip24_histogram, budget_study,
+FIGURES = {f.__name__: f for f in (request_timeline, rescue_rule, pick_fate, coverage, full_runs, flip24_histogram, budget_study, budget_curve,
                                    memory_budget, pause_resume, nudging_ladder, vllm_integration, output_length)}
 
 

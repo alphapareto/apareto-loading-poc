@@ -13,6 +13,13 @@ router's picks fall inside the set, 3% are restored by the rule, and 26% are nev
 What the benchmark shows about the prediction itself, and what it does not, is
 [stated below](#what-the-benchmark-does-not-show).
 
+![Problems solved against the share of experts kept: the score rises steeply up to a budget of about 20% and is level from there to 63%](docs/img/budget_curve.png)
+
+The main result in one picture: 24 benchmark problems run at thirteen budgets from 4% to 63% of the experts. The
+score is level from about a quarter of the experts upwards and falls below that. The whole benchmark, at a half
+and at a third of the experts, is [below](#the-evidence); every budget of this graph is in
+[docs/RESULTS.md](docs/RESULTS.md#other-budgets-24-problems).
+
 ## Why it matters
 
 A Mixture-of-Experts model routes every token through a few of its experts, and which ones differs from prompt
