@@ -33,7 +33,7 @@ the published LiveCodeBench numbers were measured with; other settings are your 
 | `--budget` | 5,018 | seats each request keeps, of 10,240. Any value from 1 to 10,240; the per-layer quota is the bundle's at the budgets it lists and interpolated between them ([HOW-IT-WORKS.md §3](HOW-IT-WORKS.md#3-rankfield-r)). `10240` keeps every expert: the unmasked model. |
 | `--gpu-experts` | 5,256 | expert slots in VRAM. Experts of the live keep-sets beyond it are read from host RAM (slower). |
 | `--host-tier-gib` | 17 | pinned host RAM for expert copies; 17 holds the whole 16.9 GiB store, which the rescue needs |
-| `--kv-cache-memory-bytes` | 1,400,000,000 | KV cache for all live requests |
+| `--kv-cache-memory-bytes` | 1,400,000,000 | KV cache for all live requests: 125 blocks of 11,141,120 B, exactly the blocks one request at `--max-model-len` holds (121 for attention, 3 GDN state blocks, vLLM's null block). The server refuses at boot a KV cache that does not hold one such request, so any change that costs KV bytes (a longer context, another KV layout) stops the boot until this is raised |
 | `--activation-reserve-bytes`, `--gpu-margin-bytes` | 250 MB, 200 MB | the rest of the exact-byte GPU fit check |
 | `--max-num-seqs` | 3 | requests decoding at once; 1 is the single-request mode |
 | `--max-model-len` | 65,737 | context: 64,000 generated tokens plus the longest LiveCodeBench prompt |
@@ -203,15 +203,18 @@ the KV cache and the bank together, so the context has to shrink:
 | context | KV cache | bank |
 |---|---|---|
 | 64k (65,737 tokens) | 1.30 GiB | about 420 slots: below the minimum of 512, the server refuses |
-| 32k generated (33,737 tokens) | 0.69 GiB | 830 slots (measured) |
+| 32k generated (33,737 tokens) | 0.69 GiB | 830 slots (measured with 66 KV blocks; the profile has 823 and 67 blocks, see below) |
 | 16k generated (17,737 tokens) | 0.35 GiB | about 1,000 slots (predicted) |
 
 ```bash
 python3 scripts/serve.py --profile code-8gb
 ```
 
-The profile is `code` with `--max-num-seqs 1 --max-model-len 33737 --kv-cache-memory-bytes 740000000
---gpu-experts 830 --gpu-margin-bytes 150000000 --cpu-experts cores=auto:6,absent=cpu,admit=off`.
+The profile is `code` with `--max-num-seqs 1 --max-model-len 33737 --kv-cache-memory-bytes 746500000
+--gpu-experts 823 --gpu-margin-bytes 150000000 --cpu-experts cores=auto:6,absent=cpu,admit=off`. One request at
+33,737 tokens holds 67 KV blocks (63 for attention, 3 GDN state blocks and vLLM's null block); the figures below were
+measured with 830 slots and 66 blocks, which the server now refuses. The 67th block costs 11.1 MB and seven slots free
+12.4 MB, so the peak is about 1.3 MB lower than measured (predicted).
 
 Up to 49 tokens per second, peak 7.24 GiB (measured on a 16 GB card with 7.96 GiB held by another process).
 Here the `--cpu-experts` option is what makes it usable: without it about 110 experts are copied into GPU memory

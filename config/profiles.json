@@ -82,7 +82,7 @@
     }
   },
   "code-8gb": {
-    "description": "The code profile sized for an 8 GB card: 830 expert slots, one request at a time, a 33,737-token context (32,000 generated tokens), keep-set experts that are not in GPU memory computed on the CPU (6 cores). Sizes measured on a 16 GB card with 7.96 GiB held by another process; if the fit check refuses the bank on your card, lower gpu_experts. LiveCodeBench score not measured.",
+    "description": "The code profile sized for an 8 GB card: 823 expert slots, one request at a time, a 33,737-token context (32,000 generated tokens) in 67 KV blocks (63 for attention, 3 GDN state blocks and vLLM's null block), keep-set experts that are not in GPU memory computed on the CPU (6 cores). Sizes measured on a 16 GB card with 7.96 GiB held by another process, with 830 slots and 66 KV blocks; seven slots (12.4 MB) pay for the 67th block (11.1 MB), which one request at 33,737 tokens needs. If the fit check refuses the bank on your card, lower gpu_experts. LiveCodeBench score not measured.",
     "bundles": {
       "think_bundle": "code/think",
       "midrun_bundle": "code/midrun",
@@ -90,9 +90,9 @@
     },
     "server": {
       "budget": 5018,
-      "gpu_experts": 830,
+      "gpu_experts": 823,
       "host_tier_gib": 17.0,
-      "kv_cache_memory_bytes": 740000000,
+      "kv_cache_memory_bytes": 746500000,
       "activation_reserve_bytes": 250000000,
       "gpu_margin_bytes": 150000000,
       "max_num_seqs": 1,
