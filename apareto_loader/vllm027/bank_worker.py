@@ -102,8 +102,10 @@ class BankWorker(Worker):
             if hasattr(spec, 'dtypes'):
                 entry['dtypes'] = [str(d) for d in spec.dtypes]
             groups.append(entry)
+        from .kv_fit import check_one_request_fits
+        need, _ = check_one_request_fits(kv_cache_config, self.vllm_config.model_config.max_model_len)
         print('APARETO kv-cache-groups ' + json.dumps({
-            'num_blocks': kv_cache_config.num_blocks, 'groups': groups,
+            'num_blocks': kv_cache_config.num_blocks, 'one_request_blocks': need, 'groups': groups,
             'tensors': [{'size': t.size, 'shared_by': list(t.shared_by)} for t in kv_cache_config.kv_cache_tensors]},
             default=str), flush=True)
         return super().initialize_from_config(kv_cache_config)

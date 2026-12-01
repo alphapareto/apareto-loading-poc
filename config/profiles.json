@@ -137,7 +137,7 @@
     }
   },
   "code-8gb-q4int-fp8": {
-    "description": "As code-8gb-q4int, with an 8-bit (FP8) KV cache for the full-attention layers and two requests at once. vLLM serves an FP8 KV cache on sm_86 with FlashInfer attention, whose workspace is set to 64 MiB (vLLM's default is 394 MiB); 64 MiB served two 58,189-token prompts and gave the same tokens as 394 MiB. The KV cache holds one 65,737-token context, shared by the two requests: when they outgrow it together, one pauses to host RAM and resumes when there is room. The memory freed goes to the bank: 2,630 slots. FP8 changes R*'s inputs (the prefill attends over rounded keys and values); its effect on the benchmark is what this profile is for.",
+    "description": "As code-8gb-q4int, with an 8-bit (FP8) KV cache for the full-attention layers and two requests at once. vLLM serves an FP8 KV cache on sm_86 with FlashInfer attention, whose workspace is set to 64 MiB (vLLM's default is 394 MiB); 64 MiB served two 58,189-token prompts and gave the same tokens as 394 MiB. The KV cache holds one 65,737-token context (66 blocks of 1,072 tokens: 62 for attention, 3 GDN state blocks and vLLM's null block), shared by the two requests: when they outgrow it together, one pauses to host RAM and resumes when there is room. The memory freed goes to the bank: 2,626 slots. FP8 changes R*'s inputs (the prefill attends over rounded keys and values); its effect on the benchmark is what this profile is for.",
     "bundles": {
       "think_bundle": "code/think",
       "midrun_bundle": "code/midrun",
@@ -145,10 +145,10 @@
     },
     "server": {
       "budget": 3482,
-      "gpu_experts": 2630,
+      "gpu_experts": 2626,
       "host_tier_gib": 17.0,
       "kv_cache_dtype": "fp8",
-      "kv_cache_memory_bytes": 720000000,
+      "kv_cache_memory_bytes": 726000000,
       "flashinfer_workspace_bytes": 67108864,
       "activation_reserve_bytes": 41000000,
       "gpu_margin_bytes": 41943040,
