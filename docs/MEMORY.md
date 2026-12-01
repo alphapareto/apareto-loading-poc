@@ -65,7 +65,9 @@ fit check refuses a bank that is too large, and the recorded peak shows how much
 
 An 8 GB budget with a 32k context, measured the same way (7.96 GiB held by another process, 7.51 GiB
 addressable): bank 830 slots, 1.37 GiB; KV cache 0.69 GiB; the rest as above; peak 7.24 GiB, 0.27 GiB left free;
-up to 49 tok/s. This is the `code-8gb` profile.
+up to 49 tok/s. This is the `code-8gb` profile, with one change since: one request at 33,737 tokens holds 67 KV
+blocks, not the 66 measured here, so the profile gives the KV cache 11.1 MB more and the bank seven slots (12.4 MB)
+fewer, 823; the peak is about 1.3 MB lower (predicted).
 
 The speeds are the highest measured, without MTP; the 12 GB, 8 GB and three-request figures use the CPU for the
 experts that do not fit ([RESULTS.md](RESULTS.md#throughput)). The 12 GB figures are with a 64k context and one request. A shorter context frees KV memory for more expert

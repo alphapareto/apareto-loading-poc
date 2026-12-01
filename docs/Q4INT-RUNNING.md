@@ -156,11 +156,14 @@ stopped at 49.1 MiB; the profile uses 40 MiB.
 
 The KV cache of this model, in vLLM's layout: ten pools, each shared by one full-attention layer and three DeltaNet
 layers, in blocks of 1,114,112 B (the DeltaNet state's size). DeltaNet takes one block per layer and request at any
-length; full attention holds 544 tokens per block in bf16. So the KV bytes are (3 + ⌈context / 544⌉) × 10 ×
-1,114,112: 735.3 MB at 33,737 tokens (measured), 1,381.5 MB at 65,737. An FP8 KV cache for the full-attention
-layers only (the DeltaNet state stays bf16, its errors would accumulate) holds 1,072 tokens per block in vLLM's
-layout: 65 blocks, 720 MB for 64k tokens (measured). On sm_86 it changes vLLM's attention backend to FlashInfer;
-with its workspace cut to 64 MiB the profile `code-8gb-q4int-fp8` fits 2,630 slots with two requests (§5).
+length; full attention holds 544 tokens per block in bf16, and vLLM keeps one block back (its null block). So one
+request at full length needs (4 + ⌈context / 544⌉) × 10 × 1,114,112 B: 746.5 MB at 33,737 tokens, 1,392.6 MB at
+65,737, which the 1.4 GB of the bf16 profiles hold with less than one block to spare. The server refuses at boot a
+KV cache smaller than that (`vllm027/kv_fit.py`): vLLM's own check leaves out the null block. An FP8 KV cache for
+the full-attention layers only (the DeltaNet state stays bf16, its errors would accumulate) holds 1,072 tokens per
+block of 10 × 1,097,728 B: 66 blocks, 724.5 MB for 64k tokens. On sm_86 it changes vLLM's attention backend to
+FlashInfer; with its workspace cut to 64 MiB the profile `code-8gb-q4int-fp8` fits 2,626 slots with two requests
+(§5). The flip24 runs of §5 had 65 blocks and 2,630 slots, one block short of a full-length request.
 
 Host RAM: the host tier pins the whole Q4INT store (15.6 GiB) and, with embed_on_host, the embedding table
 (0.95 GiB); the server's peak was 22.6 GB (21.4 to 21.5 GB with the table on the GPU).
@@ -304,10 +307,12 @@ FP8 KV cache below.
 
 ### FP8 KV cache, two requests at once: flip24, three seeds
 
-Profile `code-8gb-q4int-fp8`: `code-8gb-q4int` with the full-attention KV cache in FP8 (`kv_cache_dtype fp8`, 720 MB
-for 64k tokens; the DeltaNet state stays bf16), FlashInfer's workspace at 64 MiB instead of its 394 MiB default
-(vLLM picks FlashInfer for FP8 KV on sm_86), the freed memory as bank slots (2,630), and two requests decoding at
-once in the shared KV cache (`max_num_seqs 2`):
+Profile `code-8gb-q4int-fp8`: `code-8gb-q4int` with the full-attention KV cache in FP8 (`kv_cache_dtype fp8`, 66
+blocks, 726 MB for 64k tokens; the DeltaNet state stays bf16), FlashInfer's workspace at 64 MiB instead of its
+394 MiB default (vLLM picks FlashInfer for FP8 KV on sm_86), the freed memory as bank slots (2,626), and two
+requests decoding at once in the shared KV cache (`max_num_seqs 2`). The three flip24 runs below were made with 65
+blocks (720 MB) and 2,630 slots; with 65 blocks a request could not grow past 65,392 tokens, and in the first full
+run two requests ended up paused at once and the host arena ran out:
 
 ```bash
 PROFILE=code-8gb-q4int-fp8 bash runners/lcb/run_subset.sh 3482 42 <device>
