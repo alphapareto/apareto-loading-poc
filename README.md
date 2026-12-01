@@ -1,15 +1,32 @@
+![A quarter of the experts is all you need: Qwen3.6-35B-A3B at up to 119 tokens per second on an 8 GB RTX 3070 Ti and 215 on a 16 GB RTX 5070 Ti; LiveCodeBench v6, 129.7 of 175 solved with the full model and 128.3 with 24% of the experts in use at a time](docs/img/header.png)
+
 # Apareto loading PoC
 
-**A Mixture-of-Experts model can generate with a third of its experts in place at any moment, predicted per
+**A Mixture-of-Experts model can generate with a quarter of its experts in use at any moment, predicted per
 request, and keep its score.**
+
+| Qwen3.6-35B-A3B, 64k context, no MTP, stock vLLM | one request | batched |
+|---|---|---|
+| RTX 3070 Ti, 8 GB | 89 tok/s | 119 tok/s |
+| RTX 5070 Ti, 16 GB | 104 tok/s | 215 tok/s |
+
+| LiveCodeBench v6, solved of 175, mean of three seeds | |
+|---|---|
+| full model | 129.7 |
+| 24% of the experts | 128.3 |
+
+Speeds are peaks; batched is two requests at once on the 8 GB card and three on the 16 GB card
+([the setups](#what-it-makes-possible)). Two videos explain the method:
+[Apareto Loading explained](https://www.youtube.com/watch?v=5l_N051JrLU) and
+[Midrun & Rescue](https://www.youtube.com/watch?v=N6ZVLoG_lWw).
 
 This repository is a proof of concept of choosing that set per request. A small network reads the model's
 key/value cache entries and its hidden (residual) stream at a few layers, and ranks the model's 10,240 experts
 for the request. It does so when the prompt has been read, again every 1,056 tokens while the model thinks, and
-once more before the answer. How many experts to keep is a parameter. With it set to half of them, or to a
-third, the model generates on the predicted set, plus at most one pick per token and layer that a fixed rule
-restores from outside it, and scores within seed-to-seed spread of the full model. At a third, 70% of the
-router's picks fall inside the set, 3% are restored by the rule, and 26% are never computed.
+once more before the answer. How many experts to keep is a parameter. With it set to half of them, to a
+third or to a quarter, the model generates on the predicted set, plus at most one pick per token and layer that a
+fixed rule restores from outside it, and scores within seed-to-seed spread of the full model. At a quarter, 58% of
+the router's picks fall inside the set, 5% are restored by the rule, and 37% are never computed.
 What the benchmark shows about the prediction itself, and what it does not, is
 [stated below](#what-the-benchmark-does-not-show).
 
@@ -17,12 +34,8 @@ What the benchmark shows about the prediction itself, and what it does not, is
 
 The main result in one picture: 24 benchmark problems run at thirteen budgets from 4% to 63% of the experts. The
 score stays roughly level down to around 29% to 34% of the experts and declines below that, steeply under 16%.
-The whole benchmark, at a half and at a third of the experts, is [below](#the-evidence); every budget of this
+The whole benchmark, at a half, a third and a quarter of the experts, is [below](#the-evidence); every budget of this
 graph is in [docs/RESULTS.md](docs/RESULTS.md#other-budgets-24-problems).
-
-Two videos explain the method:
-[Apareto Loading explained](https://www.youtube.com/watch?v=5l_N051JrLU) and
-[Midrun & Rescue](https://www.youtube.com/watch?v=N6ZVLoG_lWw).
 
 ## Why it matters
 
@@ -74,9 +87,11 @@ rewrite of it for release. Both use the same prediction networks, the same selec
 and the same nudging, on the same checkpoint, budget and seeds. They differ in the serving code around them and
 in the benchmark client. The six runs at 49% average 128.8 problems, against 129.7 with all experts.
 
-**A third of the experts is enough on this benchmark.** With the budget set to 34% (3,482 experts), the same
-three seeds solve 128.7 of 175: 69.7 of the held-out and 59.0 of the trained problems. At that budget 26% of
-the router's picks are never computed, against 15% at 49%. On a 24-problem subset the score stays roughly level
+**A quarter of the experts is enough on this benchmark.** With the budget set to 34% (3,482 experts), the same
+three seeds solve 128.7 of 175: 69.7 of the held-out and 59.0 of the trained problems. At 24% (2,458 experts)
+they solve 128.3: 70.7 of the held-out and 57.7 of the trained problems. At 24%, 37% of the router's picks are
+never computed, against 26% at 34% and 15% at 49%. The score holds, and the first degraded answers appear there
+([docs/RESULTS.md](docs/RESULTS.md#a-quarter-of-the-experts-on-all-175-problems-24)). On a 24-problem subset the score stays roughly level
 down to a budget of around 29% to 34% and declines below it, steeply under 16% ([docs/RESULTS.md](docs/RESULTS.md#other-budgets-24-problems)).
 
 The differences are inside the seed-to-seed spread of about 8 problems. The score holds on prompts the
@@ -133,7 +148,7 @@ layer) on a GPU smaller than the model, without changing the model's weights. Th
 3. **Decode runs on the predicted experts**, three requests at a time. When their contexts outgrow the shared KV
    cache, one request is paused: its state moves to host RAM and comes back byte for byte, without recomputation.
 
-**16 GB is the measured setup, not a limit.** How many experts sit in GPU memory is a parameter
+**16 GB is the benchmarked setup, not a limit.** How many experts sit in GPU memory is a parameter
 (`--gpu-experts`). On a smaller card the GPU holds fewer of them, and more of the experts a request uses are
 read from host RAM or computed on the CPU, which is slower but works the same way
 ([docs/MEMORY.md](docs/MEMORY.md) has both memory budgets;
@@ -145,9 +160,13 @@ read from host RAM or computed on the CPU, which is slower but works the same wa
 | 16 GB, 64k context | 1 | 104 | `--profile code -- --max-num-seqs 1` |
 | 12 GB, 64k context (simulated on the same GPU) | 1 | 75 | `--profile code-12gb` |
 | 8 GB, 32k context (simulated on the same GPU) | 1 | 49 | `--profile code-8gb` |
+| 8 GB RTX 3070 Ti, 4-bit integer weights (Q4INT), 64k context | 2 | 119 aggregate | `--profile code-8gb-q4int-fp8` |
+| the same card | 1 | 89 | `--profile code-8gb-q4int-fp8` |
 
 Measured on one boot each, on a desktop with an Intel Core i7-9700K (8 cores, no hyper-threading), Intel Z390
-chipset, 96 GB of DDR4-2666 memory (dual channel), RTX 5070 Ti on a PCIe 3.0 x8 link. The 12 GB, 8 GB and three-request figures use the CPU for
+chipset, 96 GB of DDR4-2666 memory (dual channel), RTX 5070 Ti on a PCIe 3.0 x8 link. The RTX 3070 Ti figures are from a second
+desktop (Intel Core i5-6400, 4 cores, 32 GB of DDR4-2133, PCIe 3.0 x4), three boots, on short prompts
+([docs/Q4INT-RUNNING.md](docs/Q4INT-RUNNING.md)). The 12 GB, 8 GB and three-request figures use the CPU for
 the experts that do not fit in GPU memory, a setting whose speed is measured and whose benchmark score is not
 yet; the appendix of [docs/RESULTS.md](docs/RESULTS.md#appendix-speed-with-the-benchmarked-setting) has both settings
 side by side.
