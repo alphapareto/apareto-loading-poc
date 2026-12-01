@@ -237,7 +237,7 @@ The profile keeps the benchmark's 64k context (65,737 tokens, 16-bit KV, 1.4 GB)
 | | value (measured, 3 boots unless stated) |
 |---|---|
 | GPU free after the dense weights | 5,791,416,320 B with the embedding table in host RAM (4,239,523,840 B on the GPU) |
-| free at the peak, 2,300 slots | 61.1 to 71.1 MiB over 3 boots (1,680 slots with the table on the GPU: 49.1 to 63.1 MiB over 7 boots (full 1,024-token prefill chunks, two midrun refreshes, the `</think>` swap, a 31,046-token prompt); the spread is between boots, so the margin is 40 MiB ([Q4INT-RUNNING.md](Q4INT-RUNNING.md#3-memory-budget-of-an-8-gb-card-at-64k-context)) |
+| free at the peak, 2,300 slots | 61.1 to 71.1 MiB over 3 boots (1,680 slots with the table on the GPU: 49.1 to 63.1 MiB over 7 boots), with full 1,024-token prefill chunks, two midrun refreshes, the `</think>` swap and a 31,046-token prompt; the spread is between boots, so the margin is 40 MiB ([Q4INT-RUNNING.md](Q4INT-RUNNING.md#3-memory-budget-of-an-8-gb-card-at-64k-context)) |
 | host RAM peak of the server | 22.6 GB (21.4 to 21.5 GB with the table on the GPU) |
 | decode | with 1,680 slots: 47.6 tokens/s thinking, median per request over the flip24 runs (2 boots, 48 requests). On the stress requests (1 boot each): 30.7 -> 48.6 tokens/s with a 6k-token prompt and 27.3 -> 42.9 after a 31k-token prompt, 1,680 -> 2,300 slots |
 | CPU experts | per layer and token, including rescues: about 2.9 with 1,680 slots, 1.86 with 2,300 |

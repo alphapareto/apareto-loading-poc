@@ -226,13 +226,14 @@ code yet.
 ## 5. LiveCodeBench v6: flip24 at budget 34%
 
 The 24 problems of `runners/lcb/flip24.json` ([RESULTS.md](RESULTS.md#other-budgets-24-problems)), budget 3,482
-(34%), seeds 42, 1234 and 4158, one fresh boot each, lighteval's task and Red Hat's sampling unchanged:
+(34%), seeds 42 and 1234, one fresh boot each, lighteval's task and Red Hat's sampling unchanged (seed 4158 was not
+run with this profile; the FP8 profile below ran all three):
 
 ```bash
 PROFILE=code-8gb-q4int bash runners/lcb/run_subset.sh 3482 42 <device>
 ```
 
-The three runs, under `~/.apareto/results/lcb/` on the measuring machine. Seeds 42 and 1234 were started while the
+The two runs, under `~/.apareto/results/lcb/` on the measuring machine. Both were started while the
 profile was still called `code-8gb-int4` and keep that name in their tags; the rename changed names only, not one
 line of arithmetic (backend, kernels, profile values are the same). Summarize them by naming the directories:
 
@@ -240,22 +241,20 @@ line of arithmetic (backend, kernels, profile values are the same). Summarize th
 |---|---|
 | 42 | `lcb_flip24_code-8gb-int4_b3482_s42_20261129T005717Z` |
 | 1234 | `lcb_flip24_code-8gb-int4_b3482_s1234_20261129T092006Z` |
-| 4158 | `lcb_flip24_code-8gb-q4int_b3482_s4158_<time>` |
 
 ```bash
 ~/.apareto/venv-lcb/bin/python runners/lcb/summarize_subset.py \
-    ~/.apareto/results/lcb/lcb_flip24_code-8gb-int4_b3482_s{42,1234}_* ~/.apareto/results/lcb/lcb_flip24_code-8gb-q4int_b3482_s4158_*
+    ~/.apareto/results/lcb/lcb_flip24_code-8gb-int4_b3482_s{42,1234}_*
 ```
 
 | seed | solved / 24 | trained (13) | held out (11) | router picks computed | rescued |
 |---|---|---|---|---|---|
 | 42 | 16 | 8 | 8 | 76.5% | 3.1% |
 | 1234 | 13 | 8 | 5 | 77.0% | 3.1% |
-| 4158 | not run yet | | | | |
 
 The NVFP4 reference at the same budget on an RTX 5070 Ti: 14, 10 and 12 solved (12.0 ± 2.0), 75.4% of picks
 computed; for the same seeds, 42 and 1234, it solved 14 and 10. Two seeds are two runs (**measured, 2 boots**,
-14.5 ± 2.1); the comparison waits for the third.
+14.5 ± 2.1).
 
 Per seed 1234 (measured): 8 h 22 min; thinking decode 47.6 tokens/s median per request; no server error.
 Per seed 42 (measured): 8 h 20 min for the 24 problems; 13 of them thought past 60,000 tokens; the longest request
