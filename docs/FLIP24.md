@@ -98,8 +98,6 @@ Means over three seeds. Over the 12 single runs the other 151 problems give 116.
   subset did register the fall below 16%: 12% and 8% solve 6.0 of 24 against 11.0 at 16%, and 4% solves 2.
 - **The other mixed problems.** 37 more problems vary between runs and are not in the subset.
 - **Anything about easy problems.** The subset has none; 19 of its 24 are labelled hard.
-- **The prediction, at low budgets.** Below about 34% most of the keep-set is the same for every prompt
-  ([RESULTS.md](RESULTS.md#how-much-of-the-keep-set-is-prediction)).
 
 ## What would settle a low budget
 

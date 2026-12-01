@@ -84,8 +84,6 @@ All of these are off in a served configuration.
 - **Re-scoring** (`runners/lcb/rescore.sh`): scores a published run's outputs again with lighteval, without a GPU.
 - **Run data** ([results/lcb_v6](../results/lcb_v6)): every benchmark run's outcome per problem, its counters and
   the model's outputs.
-- **Coverage data and script** ([results/coverage_nvfp4](../results/coverage_nvfp4),
-  `scripts/keepset_coverage.py`): recorded router picks, and how much of them a keep-set contains.
 
 ## 5. Platform support
 

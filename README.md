@@ -85,25 +85,21 @@ the numbers were produced.
 
 ## What the benchmark does not show
 
-The benchmark shows that the model keeps its score on the keep-set. It does not show that the per-request
-prediction is what makes this work.
+The benchmark compares the model on its keep-set with the model on all experts. It does not compare ways of
+choosing the keep-set: no run used a different one, so how much the per-request prediction contributes is not
+measured.
 
-- A keep-set that is the same for every prompt covers almost as many of the router's picks: 71.6% against 72.8%
-  for the predicted one at a budget of 34%, measured on 10 problems over the first 1,000 generated tokens.
-- On problems the predictor was trained on, the prediction covers 2.5 points more of the picks than the fixed
-  keep-set, and 4.6 more in the blended form the server uses. On held-out problems it covers no more (0.2
-  points less; 0.8 more as served).
 - The keep-set is what is in place at one moment, not everything a request touches. It is renewed while the
   model thinks, and the rescue rule draws on any expert. In one traced request at a 16% budget, 57% of all
   experts were computed at least once
   ([docs/RESULTS.md](docs/RESULTS.md#how-many-experts-one-request-touches)). This has not been measured at 49%
   or 34%.
-- In earlier experiments with the research code, a fixed keep-set and predicted keep-sets were not separated by
-  the number of problems solved.
+- LiveCodeBench is one domain. Whether per-request prediction pays off on mixed workloads, where one set of
+  experts cannot fit every request, is not measured here.
 
-LiveCodeBench is one domain, and one fixed set of experts may serve all of it. Whether per-request prediction
-pays off on mixed workloads, where one set cannot fit every request, is not measured here.
-[docs/RESULTS.md](docs/RESULTS.md#how-much-of-the-keep-set-is-prediction) has the measurement.
+An indicator, not a test: on 10 problems a keep-set that is the same for every prompt contains almost as many of
+the router's picks as the predicted one
+([docs/RESULTS.md](docs/RESULTS.md#how-much-of-the-keep-set-is-prediction)).
 
 ## What is predicted, and from what
 

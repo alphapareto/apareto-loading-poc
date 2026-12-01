@@ -6,8 +6,8 @@ repository does).
 
 Names (default: all): request_timeline, rescue_rule, pick_fate, coverage, full_runs, flip24_histogram, budget_study,
 budget_curve, memory_budget, pause_resume, nudging_ladder, vllm_integration, output_length.
-The graphs read results/lcb_v6/outcomes.csv, results/lcb_v6/runs.json and results/coverage_nvfp4; nudging_ladder reads
-config/ladder.json; memory_budget holds the figures of docs/MEMORY.md; the drawings (request_timeline, rescue_rule,
+The graphs read results/lcb_v6/outcomes.csv and results/lcb_v6/runs.json; nudging_ladder reads config/ladder.json;
+memory_budget holds the figures of docs/MEMORY.md and coverage those of a table in docs/RESULTS.md; the drawings (request_timeline, rescue_rule,
 pause_resume, vllm_integration) are schematic and read nothing.
 """
 import argparse
@@ -149,28 +149,15 @@ def pick_fate(path):
 
 
 def coverage(path):
-    from keepset_coverage import share, upper_bound
-    from rstar_emit import ART, Selector
-    directory = os.path.join(ROOT, 'results', 'coverage_nvfp4')
-    problems = json.load(open(os.path.join(directory, 'problems.json')))['problems']
-    think, midrun = Selector(os.path.join(ART, 'code', 'think')), Selector(os.path.join(ART, 'code', 'midrun'))
-    data = [np.load(os.path.join(directory, p['file'])) for p in problems]
-    features = np.stack([d['features'].astype(np.float64) for d in data])
-    picks = [d['picks'].astype(np.int64) for d in data]; weights = [d['weights'].astype(np.float64) for d in data]
-    static = think.fuse(*think.retrieve(think.embed(features)))
-    blended = 0.5 * static + 0.5 * midrun.fuse(*midrun.retrieve(midrun.embed(features)))
+    # Share of the router's picks inside five keep-sets, in percent, per budget: the means over 10 problems of the
+    # tables in docs/RESULTS.md ("How much of the keep-set is prediction"). An indicator, not a benchmark result.
     budgets = [410, 819, 1229, 1638, 2048, 2458, 2970, 3482, 4301, 5018, 5734, 6451]
-    series = {k: [] for k in 'ASBCD'}
-    for b in budgets:
-        own, served, fixed = think.cut(static, b), midrun.cut(blended, b), think.cut(think.prior[None], b)[0]
-        rows = {k: [] for k in 'ASBCD'}
-        for i in range(len(problems)):
-            rows['A'].append(share(own[i], picks[i], weights[i])[0]); rows['S'].append(share(served[i], picks[i], weights[i])[0])
-            rows['B'].append(share(fixed, picks[i], weights[i])[0])
-            rows['C'].append(share(own[(i + 1) % len(problems)], picks[i], weights[i])[0])
-            rows['D'].append(share(upper_bound(picks[i], think.quota(b), think.E), picks[i], weights[i])[0])
-        for k in series:
-            series[k].append(float(np.mean(rows[k])))
+    series = {
+        'A': [18.66, 30.59, 40.07, 48.0, 54.63, 60.63, 67.12, 72.78, 79.94, 84.75, 88.73, 91.82],
+        'S': [19.45, 31.6, 41.39, 49.44, 56.2, 62.33, 68.82, 74.29, 81.06, 85.85, 89.68, 92.75],
+        'B': [19.15, 30.25, 38.8, 46.47, 53.37, 59.15, 65.9, 71.6, 78.98, 83.92, 88.07, 91.31],
+        'C': [17.1, 28.75, 38.05, 45.98, 52.66, 58.64, 65.11, 70.88, 78.23, 83.21, 87.2, 90.66],
+        'D': [31.82, 46.37, 56.67, 64.63, 71.0, 76.18, 81.42, 85.6, 90.55, 93.66, 95.93, 97.55]}
     x = [percent(b) for b in budgets]
     names = {'D': ('best possible keep-set for the request', INK2), 'S': ('served keep-set', ORANGE),
              'A': ('predicted from the prompt', BLUE), 'B': ('fixed: the same for every prompt', AQUA),
@@ -195,7 +182,8 @@ def coverage(path):
     right.set_xlabel('budget'); right.set_ylabel('points of picks')
     right.set_xticks([4, 16, 34, 49, 63]); right.set_xticklabels(['4%', '16%', '34%', '49%', '63%'])
     right.set_xlim(0, 65)
-    fig.suptitle(f'{len(problems)} LiveCodeBench v6 problems, 999 generated tokens each, router picks recorded with every expert available',
+    fig.suptitle('An indicator, not a benchmark result: 10 LiveCodeBench v6 problems, 999 generated tokens each, '
+                 'router picks recorded with every expert available',
                  fontsize=9.5, color=INK2, x=0.01, ha='left', y=1.0)
     fig.savefig(path, dpi=160, bbox_inches='tight', pad_inches=0.15)
 

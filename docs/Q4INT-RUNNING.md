@@ -293,7 +293,7 @@ from the embedding move and the timeout together. The profile now sets `timeout_
 flip24 seeds 42 and 1234 ran with the defaults.
 
 **Parallel requests.** With two requests decoding together, the keep-sets overlap strongly (§5, the A/B/C/D
-measurement: another problem's keep-set covers 68.1% of picks against 70.6% for the problem's own), but the
+measurement: another problem's keep-set contains 68.1% of picks against 70.6% for the problem's own), but the
 experts picked per step do not: only about 4% of the CPU's (token, expert) pairs were shared between the two rows
 (1.042 pairs per distinct expert), so the CPU's work per step almost doubles, as expected for two tokens per step.
 With the default timeout the extra CPU time turned into timeouts and PCIe fallbacks, and a two-request step took
@@ -388,7 +388,10 @@ per expert on one thread 173 -> 125 µs, through the 3-core pool 8 to 12% per la
 larger than that predicted (+3 to 4%), for reasons not yet examined. Both A/Bs ran at short context; a whole flip24
 run with both changes has not been made, so the wall times and scores above are those of the code before them.
 
-### Does the prediction carry over? Router picks inside the keep-set (A/B/C/D)
+### An indicator for the transfer: router picks inside the keep-set (A/B/C/D)
+
+Coverage, the share of the router's picks that a keep-set contains, is an indicator and not a test: which experts
+a request needs is only known from the benchmark score (the flip24 and full runs above).
 
 Measured before the serving work, with a separate probe on this checkpoint (stock transformers modules, experts
 dequantized exactly as compressed-tensors does; not this repository's server): 10 LiveCodeBench v6 problems in the
@@ -416,13 +419,12 @@ weight, that lies inside:
 Split, at 34%: trained A 71.4 / 75.5, B 70.0 / 74.4, C 68.2 / 72.6, D 85.1 / 87.5; held out A 69.7 / 73.7,
 B 69.4 / 73.7, C 67.9 / 71.9, D 84.3 / 86.5. The other budgets show the same pattern.
 
-What it shows: A is above B and C at every budget, but only by about 1 point over B (0.3 on the held-out problems)
-and 2 to 2.5 over C; D is 14 to 6 points higher. On this checkpoint the prediction adds little beyond the
-prompt-independent prior, and most of the coverage comes from the prior itself. The same measurement on the NVFP4
+What the numbers are: A is above B and C at every budget, by about 1 point over B (0.3 on the held-out problems)
+and 2 to 2.5 over C; D is 14 to 6 points higher. The same measurement on the NVFP4
 checkpoint ([RESULTS.md](RESULTS.md#how-much-of-the-keep-set-is-prediction), made through this repository's
-server) gives the same pattern: at 34%, A 72.8, B 71.6, C 70.9, D 85.6 for picks. So this is a property of the
-prediction on this benchmark, not of the transfer: the predictor behaves on this checkpoint as it does on the one
-it was built for. Two differences from the served runs: here nothing is refreshed during the 1,000 tokens and
+server) gives the same pattern: at 34%, A 72.8, B 71.6, C 70.9, D 85.6 for picks. As far as this indicator goes, the
+predictor behaves on this checkpoint as it does on the one it was made for; the test of the transfer is the
+benchmark score. Two differences from the served runs: here nothing is refreshed during the 1,000 tokens and
 nothing is rescued, while the flip24 runs refresh every 1,056 thinking tokens and rescue about 3% of the picks (76.5%
 of picks computed at 34%, seed 42).
 

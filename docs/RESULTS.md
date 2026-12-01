@@ -10,9 +10,9 @@ This release is a proof of concept for one claim, at the `code` profile's defaul
 > seed-to-seed spread of the dense model on LiveCodeBench v6, both on problems the predictor was trained on and on
 > held-out problems.
 
-The benchmark does not isolate what the per-request prediction contributes to that; a keep-set that is the same
-for every prompt covers nearly as many of the router's picks
-([How much of the keep-set is prediction](#how-much-of-the-keep-set-is-prediction)).
+The benchmark compares the model on its keep-set with the model on all experts. It does not compare ways of
+choosing the keep-set, so how much the per-request prediction contributes is not measured
+([an indicator](#how-much-of-the-keep-set-is-prediction)).
 
 The masked side runs with nudging ([HOW-IT-WORKS.md §5](HOW-IT-WORKS.md#5-nudging)); the dense
 side is the unmasked model without it. The claim is made at the profile's defaults. Two other budgets, 34% and 24%, are
@@ -410,9 +410,7 @@ Every run, as problems solved of 24 (trained / held out):
   where only 4.5% of the picks are inside the keep-set.
 - **What this does not show.** Three seeds on 24 problems cannot detect a small effect. Problems that are stable
   at 49% could start to fail at a lower budget, and this subset would not see it. Only 49%, 34% and 24% have a result
-  on all 175 problems ([24%](#a-quarter-of-the-experts-on-all-175-problems-24)). At 34% and below, most of the keep-set is the same for every prompt
-  ([below](#how-much-of-the-keep-set-is-prediction)), so the low budgets say how few experts these problems
-  need more than they say about the prediction.
+  on all 175 problems ([24%](#a-quarter-of-the-experts-on-all-175-problems-24)).
 - **Settings.** Everything except `--budget` is the `code` profile, including its 5,256 expert slots on the GPU,
   so these runs measure the score at each budget, not the memory or speed of a smaller card. 410, 614, 819, 1,229,
   1,638, 2,048, 2,458 and 2,970 are not budgets the bundles list; their per-layer quotas come from `interpolate_quota`
@@ -444,7 +442,11 @@ the routing log on (`--routing-log`), one request each, 2,499 generated tokens, 
 ## How much of the keep-set is prediction
 
 The benchmark compares masked decode with the dense model. It does not compare the predicted keep-set with a
-simpler one. This measurement does, by coverage: the share of the router's picks that a keep-set contains.
+simpler one. This section gives an indicator for that comparison, not a test of it: coverage, the share of the
+router's picks that a keep-set contains. Which experts a request needs is only known from the benchmark score,
+and a pick that is dropped is not thereby a pick that was needed: at a 24% budget more than a third of the picks
+are dropped and the score does not move ([above](#a-quarter-of-the-experts-on-all-175-problems-24)). No keep-set
+other than the served one has been run on the benchmark with this release.
 
 ![Coverage against the budget for the predicted, served, fixed and other-problem keep-sets and the best possible one; and the same as points above the fixed keep-set](img/coverage.png)
 
@@ -452,8 +454,8 @@ The server was booted with every expert in the keep-set (`--budget 10240`, one r
 and the routing log on, and generated 1,000 tokens for each of 10 LiveCodeBench v6 problems in the benchmark's
 prompt format and sampling settings, seed 42: 5 trained (3832, 3793, abc395_a, abc388_c, abc393_d) and 5 held out
 (3811, 3795, abc392_a, abc396_c, arc194_c). The log holds each token's 8 router picks and their routing weights in
-all 40 layers, 999 tokens per problem; the features R\* read at the end of prefill were saved alongside. Keep-sets
-were then computed offline with `scripts/rstar_emit.py` and the shipped bundles (**measured**, 1 boot). Per
+all 40 layers, 999 tokens per problem. Keep-sets for the same prompts were then computed offline with
+`scripts/rstar_emit.py` and the shipped bundles (**measured**, 1 boot). Per
 budget, the share of all picks, and of their routing weight, that lies inside:
 
 - **A** the keep-set R\* predicts from the problem's own read (the think bundle);
@@ -484,24 +486,20 @@ Split, share of picks:
 | 49%, trained | 85.5 | 87.1 | 83.9 | 83.0 | 93.4 |
 | 49%, held out | 84.0 | 84.6 | 83.9 | 83.4 | 93.9 |
 
-- **The fixed keep-set covers nearly as much as the predicted one.** A is about 1 point above B at every budget,
-  and 2 above the keep-set of another problem.
-- **The prediction helps on problems it was trained on, not on the held-out ones.** At 34%, A is 2.5 points above
-  B on the trained problems (S: 4.6) and 0.2 below it on the held-out ones (S: 0.8 above). Per problem the
-  difference A − B ranges from −3.5 to +4.8 points.
-- **There is room above all of them.** The upper bound is 13 points above A at 34% and 9 at 49%.
-- **Coverage is not the score.** With the research code, a fixed keep-set and predicted keep-sets were not
-  separated by the number of problems solved; that comparison has not been repeated with this release.
-- **What this does not show.** Ten problems and one seed. Only the first 1,000 generated tokens, with one read:
-  the served system reads again every 1,056 thinking tokens and once more for the answer, and neither is measured
-  here. LiveCodeBench is one domain, where one fixed set of experts may fit every request; a mixed workload is
+What the numbers are, read as an indicator:
+
+- **The five keep-sets contain similar shares of the picks.** A is about 1 point above B at every budget, and 2
+  above the keep-set of another problem.
+- **The split.** At 34%, A is 2.5 points above B on the trained problems (S: 4.6) and 0.2 below it on the
+  held-out ones (S: 0.8 above). Per problem the difference A − B ranges from −3.5 to +4.8 points.
+- **The upper bound** is 13 points above A at 34% and 9 at 49%.
+- **Coverage is not the score.** Whether a keep-set with a higher or lower share of the picks solves more or
+  fewer problems is not shown by these numbers. With the research code, a fixed keep-set and predicted keep-sets
+  were not separated by the number of problems solved; that comparison has not been repeated with this release.
+- **What this does not cover.** Ten problems and one seed. Only the first 1,000 generated tokens, with one read:
+  the served system reads again every 1,056 thinking tokens and once more for the answer, and neither is part of
+  it. LiveCodeBench is one domain, where one fixed set of experts may fit every request; a mixed workload is
   not measured.
-
-The recorded picks and features are in [results/coverage_nvfp4](../results/coverage_nvfp4), and
-`python3 scripts/keepset_coverage.py` computes these tables from them, at any budget.
-
-The read itself was checked on the first problem: per tap, the features' mean and spread against the bundle's
-own statistics are −0.04 to 0.04 and 0.91 to 1.89, so the features are the ones the predictor expects.
 
 ## Output length against the budget
 
