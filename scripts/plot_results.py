@@ -203,10 +203,10 @@ def coverage(path):
 def full_runs(path):
     rows = outcomes()
     configs = (('research_dense', 'all experts\nresearch\ncode'), ('research_b5018', '49%\nresearch\ncode'),
-               ('b5018', '49%\nthis\nrelease'), ('b3482', '34%\nthis\nrelease'))
+               ('b5018', '49%\nthis\nrelease'), ('b3482', '34%\nthis\nrelease'), ('b2458', '24%\nthis\nrelease'))
     groups = (('all 175 problems', lambda _: True), ('trained (70)', lambda r: r['group'] == 'trained'),
               ('held out (105)', lambda r: r['group'] == 'held_out'))
-    fig, axes = plt.subplots(1, 3, figsize=(13, 5.0))
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5.0))
     for ax, (title, keep) in zip(axes, groups):
         chosen = [r for r in rows if keep(r)]
         for i, (prefix, _) in enumerate(configs):
@@ -217,7 +217,7 @@ def full_runs(path):
             ax.plot([i - 0.3, i + 0.3], [mean, mean], color=INK, lw=2, zorder=2, label='mean of the three (the number at the top)' if i == 0 else None)
             ax.text(i, 0.99, f'{mean:.1f}', transform=ax.get_xaxis_transform(), ha='center', va='top', fontsize=10, color=INK, fontweight='bold')
         low, high = ax.get_ylim(); ax.set_ylim(low - 3, high + 4)
-        ax.set_xlim(-0.6, 3.6); ax.set_xticks(range(4)); ax.set_xticklabels([c[1] for c in configs], fontsize=9)
+        ax.set_xlim(-0.6, len(configs) - 0.4); ax.set_xticks(range(len(configs))); ax.set_xticklabels([c[1] for c in configs], fontsize=9)
         ax.tick_params(axis='x', length=0); ax.set_title(title, pad=10)
         ax.yaxis.set_major_locator(matplotlib.ticker.MaxNLocator(integer=True, nbins=6))
     axes[0].set_ylabel('problems solved'); axes[0].legend(loc='lower left', fontsize=9)

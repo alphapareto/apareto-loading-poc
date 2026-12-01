@@ -281,6 +281,114 @@
    "generations": "generations/b3482_s4158.parquet"
   },
   {
+   "name": "b2458_s42",
+   "tag": "lcb_s42_20261201T004759Z",
+   "problems": "all 175",
+   "budget": 2458,
+   "seed": 42,
+   "code": "this release",
+   "servers": 2,
+   "solved": 133,
+   "solved_trained": 63,
+   "solved_held_out": 70,
+   "of": 175,
+   "generated_tokens": 6283730,
+   "thinking_tokens": 6063401,
+   "answer_tokens": 220329,
+   "requests_ended_by_hard_nudge": 37,
+   "requests_cut_off_at_cap": 27,
+   "picks_outside_keep_set": 0.4159,
+   "picks_rescued": 0.0496,
+   "picks_dropped": 0.3663,
+   "rescues_on_gpu": 0.659,
+   "cpu_rescues_taken_over_by_gpu": 1670,
+   "gpu_peak_gib": [
+    15.173,
+    15.173
+   ],
+   "host_peak_gib": [
+    26.082,
+    26.135
+   ],
+   "pauses": [
+    80,
+    99
+   ],
+   "generations": "generations/b2458_s42.parquet"
+  },
+  {
+   "name": "b2458_s1234",
+   "tag": "lcb_s1234_20261201T071354Z",
+   "problems": "all 175",
+   "budget": 2458,
+   "seed": 1234,
+   "code": "this release",
+   "servers": 2,
+   "solved": 124,
+   "solved_trained": 54,
+   "solved_held_out": 70,
+   "of": 175,
+   "generated_tokens": 6541864,
+   "thinking_tokens": 6307049,
+   "answer_tokens": 234815,
+   "requests_ended_by_hard_nudge": 40,
+   "requests_cut_off_at_cap": 24,
+   "picks_outside_keep_set": 0.4174,
+   "picks_rescued": 0.0499,
+   "picks_dropped": 0.3675,
+   "rescues_on_gpu": 0.658,
+   "cpu_rescues_taken_over_by_gpu": 2237,
+   "gpu_peak_gib": [
+    15.159,
+    15.154
+   ],
+   "host_peak_gib": [
+    26.887,
+    27.744
+   ],
+   "pauses": [
+    92,
+    99
+   ],
+   "generations": "generations/b2458_s1234.parquet"
+  },
+  {
+   "name": "b2458_s4158",
+   "tag": "lcb_s4158_20261201T135640Z",
+   "problems": "all 175",
+   "budget": 2458,
+   "seed": 4158,
+   "code": "this release",
+   "servers": 2,
+   "solved": 128,
+   "solved_trained": 56,
+   "solved_held_out": 72,
+   "of": 175,
+   "generated_tokens": 6490596,
+   "thinking_tokens": 6204798,
+   "answer_tokens": 285798,
+   "requests_ended_by_hard_nudge": 41,
+   "requests_cut_off_at_cap": 30,
+   "picks_outside_keep_set": 0.4213,
+   "picks_rescued": 0.0505,
+   "picks_dropped": 0.3708,
+   "rescues_on_gpu": 0.65,
+   "cpu_rescues_taken_over_by_gpu": 2587,
+   "gpu_peak_gib": [
+    15.159,
+    15.154
+   ],
+   "host_peak_gib": [
+    26.354,
+    26.266
+   ],
+   "pauses": [
+    94,
+    95
+   ],
+   "generations": "generations/b2458_s4158.parquet"
+  },
+  {
    "name": "flip24_b2970_s1234",
    "tag": "flip24_b2970_s1234_20261127T222452Z",
    "problems": "flip24",

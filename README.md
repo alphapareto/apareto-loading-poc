@@ -51,7 +51,7 @@ it keeps its score.
 
 LiveCodeBench v6, 175 problems, three seeds, run the way Red Hat evaluates the same checkpoint.
 
-![Problems solved per run: all experts, 49% and 34% of the experts, for all problems and split into trained and held out](docs/img/full_runs.png)
+![Problems solved per run: all experts, 49%, 34% and 24% of the experts, for all problems and split into trained and held out](docs/img/full_runs.png)
 
 The results split the 175 problems in two:
 

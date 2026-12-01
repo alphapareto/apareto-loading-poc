@@ -15,9 +15,9 @@ for every prompt covers nearly as many of the router's picks
 ([How much of the keep-set is prediction](#how-much-of-the-keep-set-is-prediction)).
 
 The masked side runs with nudging ([HOW-IT-WORKS.md §5](HOW-IT-WORKS.md#5-nudging)); the dense
-side is the unmasked model without it. The claim is made at the profile's defaults. One other budget, 34%, is
-measured on the whole benchmark as well ([below](#a-lower-budget-on-all-175-problems-34)); any other setting is
-your own measurement.
+side is the unmasked model without it. The claim is made at the profile's defaults. Two other budgets, 34% and 24%, are
+measured on the whole benchmark as well ([34%](#a-lower-budget-on-all-175-problems-34),
+[24%](#a-quarter-of-the-experts-on-all-175-problems-24)); any other setting is your own measurement.
 
 ## How the numbers are produced
 
@@ -238,8 +238,77 @@ What the keep-set and the rescue rule did at 34%, from the same counters as
 - **More of the rescues land on the GPU** (63% against 27%) because the bank has the same 5,256 slots for a smaller
   keep-set, so more of the experts outside the keep-set are resident.
 - **What this does not show.** Memory and speed are those of the 49% profile: these runs kept its bank. Three
-  seeds cannot detect a difference of a few problems. No budget below 34% has been run on the whole benchmark;
-  the [24-problem runs](#other-budgets-24-problems) go down to 16%.
+  seeds cannot detect a difference of a few problems. The next section goes one step lower on the whole
+  benchmark; the [24-problem runs](#other-budgets-24-problems) go down to 4%.
+
+## A quarter of the experts on all 175 problems: 24%
+
+The [24-problem runs](#other-budgets-24-problems) put the start of the decline somewhere below 29% to 34%, and
+cannot see problems that are stable at 49%. So the whole benchmark was run at 2,458 of the 10,240 seats (24%) as
+well: three seeds, one boot per seed and server (**measured**), `SERVER_ARGS='--budget 2458' bash
+runners/lcb/run_multi.sh <seed> "0 1"`, everything else as at 34%.
+
+Problems solved, of 175:
+
+| | seed 42 | seed 1234 | seed 4158 | mean |
+|---|---|---|---|---|
+| dense, research code | 133 | 131 | 125 | 129.7 (74.1%) |
+| masked + nudging at 49%, this release | 129 | 129 | 124 | 127.3 (72.8%) |
+| masked + nudging at 34%, this release | 133 | 126 | 127 | 128.7 (73.5%) |
+| **masked + nudging at 24%, this release** | **133** | **124** | **128** | **128.3 (73.3%)** |
+| trained (70 problems), 24% | 63 | 54 | 56 | 57.7 (82.4%) |
+| held out (105 problems), 24% | 70 | 70 | 72 | 70.7 (67.3%) |
+
+Split by how the problems behaved in the 12 earlier full runs ([FLIP24.md](FLIP24.md)):
+
+| | seed 42 | seed 1234 | seed 4158 | mean | 34% | 49%, this release |
+|---|---|---|---|---|---|---|
+| the 24 of the subset | 17 | 11 | 14 | 14.0 | 12.0 | 11.3 |
+| the other 151 | 116 | 113 | 114 | 114.3 | 116.7 | 116.0 |
+| of the 93 solved in all 12 earlier runs, failed | 1 | 4 | 2 | | | |
+| of the 21 solved in none, solved | 0 | 0 | 0 | | | |
+
+The counters, both servers of a seed together:
+
+| | seed 42 | seed 1234 | seed 4158 | 34%, for comparison |
+|---|---|---|---|---|
+| generated tokens | 6.28 million | 6.54 million | 6.49 million | 6.49 to 6.61 million |
+| picks outside the keep-set | 41.6% | 41.7% | 42.1% | 29.5 to 29.6% |
+| picks rescued | 4.96% (99.8 million) | 4.99% (104.5 million) | 5.05% (104.8 million) | 3.27 to 3.28% |
+| picks dropped | 36.6% | 36.8% | 37.1% | 26.2 to 26.4% |
+| picks computed | 63.4% | 63.2% | 62.9% | 73.6 to 73.8% |
+| rescues computed on the GPU / on the CPU | 66% / 34% | 66% / 34% | 65% / 35% | 63% / 37% |
+| CPU rescues the GPU took over after the time limit | 1,670 | 2,237 | 2,587 | 1,235 to 2,534 |
+| answers cut off at the 64,000-token cap | 27 | 24 | 30 | 22 to 25 |
+| requests that reached the hard nudge (60,000 thinking tokens) | 37 | 40 | 41 | 43 to 44 |
+| pauses, per server | 80 and 99 | 92 and 99 | 94 and 95 | 86 to 100 |
+| GPU memory peak | 15.17 GiB | 15.16 GiB | 15.16 GiB | 15.21 GiB |
+| host RAM peak, per server | 26.1 and 26.1 GiB | 26.9 and 27.7 GiB | 26.4 and 26.3 GiB | 25.9 to 26.3 GiB |
+| run time, two servers | 6 h 26 min | 6 h 43 min | 6 h 38 min | 6 h 34 min to 6 h 44 min |
+
+- **The score is level with 34% and 49%.** 128.3 at 24%, against 128.7 and 127.3, with a spread of 4.5 problems
+  between the three seeds. More than a third of the router's picks are never computed (36.6 to 37.1%).
+- **The gain is in the 24 variable problems, the loss in the other 151.** The 24 solve 14.0 against 12.0 and 11.3;
+  the other 151 solve 114.3 against 116.7 and 116.0, and two of the three seeds are at the low end of the 113 to
+  119 those problems gave in the 12 earlier runs. Each difference is within what seeds do.
+- **Seven failures among the 93 problems that no earlier run failed,** in three runs. Any new run can only lose
+  there, so some are expected; what they are matters more than their number:
+  - Four are correct programs that the harness cannot run. They read `sys.stdin.buffer`, and lighteval runs an
+    answer inside its own process with a text stand-in for standard input that has no `.buffer`. Run as programs,
+    all four pass every test of their problem (`abc393_f` in seeds 1234 and 4158, `abc395_f` and `abc399_f` in
+    seed 1234; **measured**, one run each). They count as failed here, as lighteval scored them.
+  - Three are the model's own: wrong output (`abc391_g`, seed 42), a crash from a wrong library call
+    (`abc395_e`, seed 1234), and an answer that went into a loop (`abc391_a`, seed 4158).
+- **Six answers read binary standard input, and all six were scored as failed.** Five in seed 1234, one in seed
+  4158. No answer does so in the six runs of this release at 34% and 49%. Whether that is chance in the sampling
+  or a change in the model's coding habits at this budget, three runs cannot say.
+- **One answer looped to the token cap on an easy problem.** In `abc391_a` (seed 4158) the model wrote a correct
+  program, mistyped one string in a second copy, and repeated the correction about a thousand times: 132,633
+  characters of answer. The nudging acts on the reasoning only. Long answers are not new at this budget (one of
+  64,818 characters at 49%), but this is the longest in the nine runs and the only one on a problem that every
+  earlier run solved.
+- **What this does not show.** The same as at 34%: memory and speed are those of the 49% profile, and three seeds
+  cannot detect a difference of a few problems. No budget below 24% has been run on the whole benchmark.
 
 ## Other budgets (24 problems)
 
@@ -340,8 +409,8 @@ Every run, as problems solved of 24 (trained / held out):
   budgets the rescue rule carries a growing part of what is computed: 8.1% of all picks at 12%, 11.0% at 4%,
   where only 4.5% of the picks are inside the keep-set.
 - **What this does not show.** Three seeds on 24 problems cannot detect a small effect. Problems that are stable
-  at 49% could start to fail at a lower budget, and this subset would not see it. Only 49% and 34% have a result
-  on all 175 problems. At 34% and below, most of the keep-set is the same for every prompt
+  at 49% could start to fail at a lower budget, and this subset would not see it. Only 49%, 34% and 24% have a result
+  on all 175 problems ([24%](#a-quarter-of-the-experts-on-all-175-problems-24)). At 34% and below, most of the keep-set is the same for every prompt
   ([below](#how-much-of-the-keep-set-is-prediction)), so the low budgets say how few experts these problems
   need more than they say about the prediction.
 - **Settings.** Everything except `--budget` is the `code` profile, including its 5,256 expert slots on the GPU,
@@ -447,6 +516,7 @@ All 175 problems, mean tokens per problem:
 | dense, research code, no nudging | 33,408 | 32,838 | 33,708 | 33,318 |
 | masked + nudging at 49%, this release | 38,359 | 37,124 | 38,387 | 37,957 |
 | masked + nudging at 34%, this release | 37,787 | 37,309 | 37,085 | 37,394 |
+| masked + nudging at 24%, this release | 35,907 | 37,382 | 37,089 | 36,793 |
 
 Long requests, of 175 (seeds 42 / 1234 / 4158):
 
@@ -455,6 +525,7 @@ Long requests, of 175 (seeds 42 / 1234 / 4158):
 | dense | 28 / 29 / 30 | 25 / 24 / 23 |
 | 49% | 43 / 39 / 51 | 21 / 21 / 25 |
 | 34% | 43 / 44 / 43 | 23 / 25 / 22 |
+| 24% | 37 / 40 / 41 | 27 / 24 / 30 |
 
 ![Tokens generated per problem and requests ended by the hard nudge, per budget, on the 24 problems](img/output_length.png)
 
@@ -477,10 +548,11 @@ The [24 problems](#other-budgets-24-problems), mean over the three seeds of each
 | 56% (5,734) | 58,531 | 59,297 | 14.0 | 5.7 |
 | 63% (6,451) | 58,150 | 59,994 | 13.7 | 4.0 |
 
-- **Masked decode writes about 13% more than the dense model,** some 4,000 to 4,600 tokens per problem on the
-  whole benchmark, and more requests run long: 39 to 51 of 175 reach 60,000 tokens against 28 to 30 dense. The
-  number cut off at the cap is the same, since the hard nudge closes the reasoning at 60,000.
-- **The extra length does not grow as the budget falls.** 34% and 49% are equal on the whole benchmark, and on the
+- **Masked decode writes 10% to 14% more than the dense model,** some 3,500 to 4,600 tokens per problem on the
+  whole benchmark, and more requests run long: 37 to 51 of 175 reach 60,000 tokens against 28 to 30 dense. The
+  number cut off at the cap is about the same (21 to 30 against 23 to 25), since the hard nudge closes the
+  reasoning at 60,000.
+- **The extra length does not grow as the budget falls.** 24%, 34% and 49% are within 3% of each other on the whole benchmark, and on the
   24 problems every budget from 63% down to 29% lies between 57,000 and 58,600 tokens per problem, with single
   seeds further apart than the budgets. Below 29% the output gets shorter, not longer: 52,700 to 55,100 tokens
   per problem at 16% to 24%, with fewer requests reaching the hard nudge (9 to 10 of 24 against 13 to 15). In one
@@ -489,10 +561,10 @@ The [24 problems](#other-budgets-24-problems), mean over the three seeds of each
   output is about as long as the dense model's (49,900 to 51,300 tokens per problem at 12% to 6%), but more of
   it is cut off at the cap: 5.7 of 24 requests at 12%, 7.7 at 8%, 9 at 6% and 14 at 4%, against 3.3 to 8.7 at the budgets above.
 - **What this does not show.** The dense runs differ from the masked ones in code base and in nudging as well as
-  in masking, so the 13% is not the effect of masking alone; nudging should shorten output, not lengthen it
+  in masking, so the extra length is not the effect of masking alone; nudging should shorten output, not lengthen it
   (assumed). What the additional text consists of has not been examined. The 24 problems are long by selection:
   their median reasoning sits at the hard nudge, which leaves them little room to get longer.
-- **For speed this means** a masked run takes about 13% longer per problem than its tokens per second alone
+- **For speed this means** a masked run takes 10% to 14% longer per problem than its tokens per second alone
   would suggest.
 
 ## Speed and memory (`code` profile)

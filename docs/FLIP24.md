@@ -16,7 +16,7 @@ unless marked otherwise; the snippet at the end reproduces them.
 - The subset is therefore a **sensitive indicator of change**, not an estimate of the benchmark score. Its solve
   rate is about 50%, the benchmark's about 74%.
 - It cannot see a budget that starts to break the problems the model normally solves. That needs the whole
-  benchmark, which has been run at 49% and 34% only.
+  benchmark, which has been run at 49%, 34% and 24% only.
 
 ## How the 24 were chosen
 
@@ -90,7 +90,8 @@ Means over three seeds. Over the 12 single runs the other 151 problems give 116.
 
 - **A loss among the stable problems.** 93 problems were solved in every run. If a low budget made some of them
   fail, the subset would not register it, and the benchmark score would fall. The "116.5 plus" reading above is
-  **measured** at 49% and 34% and **assumed** at every other budget.
+  **measured** at 49% and 34%, and at 24% within its error (114.3 for the 151; see below), and **assumed** at
+  every other budget.
 - **Small effects.** One run of the 24 has a standard deviation of about 2.3 problems. The mean of three seeds
   has a standard error of 1.3, so two budgets must differ by about 4 problems of 24 (16 points of the subset's
   solve rate) before the difference stands out. The nine budget means from 16% to 63% lie within 4 of each other. The
@@ -105,6 +106,28 @@ Means over three seeds. Over the 12 single runs the other 151 problems give 116.
 One run of all 175 problems at that budget, compared with the 114 stable problems above: any of the 93
 always-solved problems failing is a signal the subset cannot give. Three seeds give the score with the same
 spread as the published 49% and 34% results.
+
+## The check at 24%
+
+That run exists for one budget below the 12 runs used on this page: 24%, three seeds, in this release
+(**measured**; [RESULTS.md](RESULTS.md#a-quarter-of-the-experts-on-all-175-problems-24)). The tables and the figure
+above are still computed from the 12 runs at 49%, 34% and dense.
+
+| | seed 42 | seed 1234 | seed 4158 | mean |
+|---|---|---|---|---|
+| all 175 | 133 | 124 | 128 | 128.3 |
+| the 24 | 17 | 11 | 14 | 14.0 |
+| the other 151 | 116 | 113 | 114 | 114.3 |
+| of the 93 always-solved, failed | 1 | 4 | 2 | |
+| of the 21 never-solved, solved | 0 | 0 | 0 | |
+
+- **The subset read the score correctly.** On the 24 problems alone, 24% looked level with the budgets above it
+  (13.7 of 24 in the subset runs), and the benchmark score is level: 128.3 against 128.7 at 34%.
+- **The other 151 moved down by about two problems,** from 116.0 to 116.7 in the earlier configurations to
+  114.3, still inside the 113 to 119 of single runs. This is the part the subset cannot see, and it is small.
+- **Seven always-solved problems failed in the three runs.** Four of those are correct programs that the harness
+  cannot run, three are the model's own failures, one per seed. The 93 were chosen as "never failed in 12 runs",
+  so a new run can only lose there.
 
 ## Reproducing the figures
 

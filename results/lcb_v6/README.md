@@ -18,6 +18,7 @@ re-scored with lighteval, without a GPU.
 | `research_b5018_s<seed>` | budget 5,018 (49%), research code. Outcomes only |
 | `b5018_s<seed>` | budget 5,018 (49%), this release, all 175 problems |
 | `b3482_s<seed>` | budget 3,482 (34%), this release, all 175 problems |
+| `b2458_s<seed>` | budget 2,458 (24%), this release, all 175 problems |
 | `flip24_b<budget>_s<seed>` | the 24 problems of [runners/lcb/flip24.json](../../runners/lcb/flip24.json) at thirteen budgets from 410 (4%) to 6,451 (63%); 410 and 614 with seed 42 only |
 | `flip24_q4int_bf16kv_b3482_s<seed>` | the 24 problems at 3,482 (34%) with the Q4INT checkpoint on an RTX 3070 Ti (8 GB), 16-bit KV cache, one request at a time; seeds 42 and 1234 |
 | `flip24_q4int_fp8kv_b3482_s<seed>` | the same with the FP8 KV cache and two requests at once (profile `code-8gb-q4int-fp8`); seeds 42, 1234 and 4158 |
