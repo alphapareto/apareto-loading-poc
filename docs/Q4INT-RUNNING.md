@@ -97,8 +97,12 @@ Keep-set experts that are not in GPU memory, and most rescued picks, are compute
 layer's other experts, by the release's CPU-expert server (`vllm027/cpu_experts.py`), with the backend's arithmetic:
 
 - activations quantized to int8 per group of 128, `maddubs` integer dots, the zero point kept exact;
-- blocks of 64 rows with the groups in the outer loop (one contiguous 4 KB run per group, which the prefetcher
-  follows), the weights read once for all token rows that named the expert;
+- blocks of 64 rows with the groups in the outer loop (one contiguous 4 KB run per group), the weights read once
+  for all token rows that named the expert;
+- eight rows' integer dots reduced into one vector before the scales, zero points and the float conversion are
+  applied, once per eight rows; the next group's run, in another page where the hardware prefetcher stops, fetched
+  line by line while the current group computes. `tests/q4int/test_cpu_block.py` checks the block against the
+  row-by-row loop it replaced on real records of all 40 layers: at most 9.0e-7 of the largest output (limit 1e-4);
 - the GPU fallback after a timeout reads the record over PCIe in fp32.
 
 Against float64: the CPU kernel 1.8e-2 of the largest output (int8 activations), the fallback 3.0e-3 to 4.7e-3
@@ -358,6 +362,26 @@ is RESULTS.md's estimate for those runs, and their decode speed on this subset i
 
 The five Q4INT runs' outcomes, counters and stored outputs are in [results/lcb_v6](../results/lcb_v6/README.md)
 (`flip24_q4int_bf16kv_b3482_s<seed>`, `flip24_q4int_fp8kv_b3482_s<seed>`), re-scorable with `runners/lcb/rescore.sh`.
+
+### Decode speed after the expert-kernel changes
+
+The flip24 seeds above ran before two changes to the expert arithmetic. Each was measured as an A/B on the
+`code-8gb-q4int-fp8` profile (**measured, 3 fresh boots per side, alternating**): flip24 prompts 0 and 1 side by
+side, then 2 and 3 side by side, then prompt 0 alone, 2,000 tokens each (`min_tokens`), Red Hat's sampling, seed
+42, contexts under 2,700 tokens. "Two decoding" is the mean of vLLM's 10-second throughput samples while both
+requests decode; "alone" is the single request's own decode rate (`decode_phases`).
+
+| change | two decoding, before -> after (per boot) | alone, before -> after (per boot) |
+|---|---|---|
+| GPU expert kernel without the host table where no absent expert reaches it (`BANK_ONLY_DECODE`, `BankEngine.decide_gpu_host`) | 101.0 / 101.2 / 100.2 -> 108.9 / 108.0 / 108.3 tokens/s, **+7.5%** | 76.9 / 76.8 / 76.7 -> 82.4 / 82.3 / 82.2, **+7.2%** |
+| CPU kernel: eight rows reduced before scaling, next group prefetched | 108.3 / 104.8 / 104.8 -> 118.9 / 118.7 / 119.0 tokens/s, **+12.2%** | 82.1 / 81.8 / 81.9 -> 88.5 / 88.8 / 88.7, **+8.3%** |
+
+CPU timeouts stayed at 0.008 to 0.012% of layer calls in all twelve boots. The first change removes a cost of the
+q4int GPU kernels: with a host table they compile a variant that reads every expert with narrow loads (gate/up 69 µs
+instead of 27 µs per layer, down 31 instead of 12; `nsys`, 200 calls each). The second makes the CPU path faster:
+per expert on one thread 173 -> 125 µs, through the 3-core pool 8 to 12% per layer call; in serving the gain was
+larger than that predicted (+3 to 4%), for reasons not yet examined. Both A/Bs ran at short context; a whole flip24
+run with both changes has not been made, so the wall times and scores above are those of the code before them.
 
 ### Does the prediction carry over? Router picks inside the keep-set (A/B/C/D)
 
