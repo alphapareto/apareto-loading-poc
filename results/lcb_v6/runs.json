@@ -1742,6 +1742,46 @@
     21
    ],
    "generations": "generations/flip24_q4int_fp8kv_b3482_s4158.parquet"
+  },
+  {
+   "name": "q4int_fp8kv_b3482_s42",
+   "tag": "lcb_code-8gb-q4int-fp8_s42_20261201T014606Z",
+   "problems": "all 175",
+   "budget": 3482,
+   "seed": 42,
+   "code": "this release, q4int backend, after the expert-kernel changes of docs/Q4INT-RUNNING.md, with the KV pool sized for one request at max_model_len (66 blocks)",
+   "backend": "q4int",
+   "gpu": "NVIDIA GeForce RTX 3070 Ti, 8 GB, sm_86; Intel i5-6400 (4 cores), 32 GB DDR4-2133, PCIe 3.0 x4",
+   "profile": "code-8gb-q4int-fp8: FP8 KV cache of 66 blocks, 2,626 bank slots, two requests at once, the CPU path waiting up to 4,000 us + 500 us per pair",
+   "kv_cache_dtype": "fp8",
+   "max_num_seqs": 2,
+   "bank_slots": 2626,
+   "servers": 1,
+   "solved": 130,
+   "solved_trained": 60,
+   "solved_held_out": 70,
+   "of": 175,
+   "generated_tokens": 6422807,
+   "thinking_tokens": 6215866,
+   "answer_tokens": 206941,
+   "requests_ended_by_hard_nudge": 40,
+   "requests_cut_off_at_cap": 20,
+   "picks_outside_keep_set": 0.2808,
+   "picks_rescued": 0.0335,
+   "picks_dropped": 0.2473,
+   "rescues_on_gpu": 0.056,
+   "cpu_pairs": 340304645,
+   "cpu_pairs_taken_over_by_gpu": 57203,
+   "gpu_peak_gib": [
+    7.575
+   ],
+   "host_peak_gib": [
+    22.725
+   ],
+   "pauses": [
+    78
+   ],
+   "generations": "generations/q4int_fp8kv_b3482_s42.parquet"
   }
  ]
 }
