@@ -1434,6 +1434,206 @@
     40
    ],
    "generations": "generations/flip24_b819_s42.parquet"
+  },
+  {
+   "name": "flip24_q4int_bf16kv_b3482_s42",
+   "tag": "lcb_flip24_code-8gb-int4_b3482_s42_20261129T005717Z",
+   "problems": "flip24",
+   "budget": 3482,
+   "seed": 42,
+   "code": "this release, q4int backend, before the expert-kernel changes of docs/Q4INT-RUNNING.md",
+   "backend": "q4int",
+   "gpu": "NVIDIA GeForce RTX 3070 Ti, 8 GB, sm_86; Intel i5-6400 (4 cores), 32 GB DDR4-2133, PCIe 3.0 x4",
+   "profile": "code-8gb-int4, the earlier name of code-8gb-q4int; at the time 1,680 bank slots, the token-embedding table on the GPU, the CPU path's default timeout (1,000 us + 150 us per pair)",
+   "kv_cache_dtype": "bfloat16",
+   "max_num_seqs": 1,
+   "bank_slots": 1680,
+   "servers": 1,
+   "solved": 16,
+   "solved_trained": 8,
+   "solved_held_out": 8,
+   "of": 24,
+   "generated_tokens": 1362269,
+   "thinking_tokens": 1320019,
+   "answer_tokens": 42250,
+   "requests_ended_by_hard_nudge": 12,
+   "requests_cut_off_at_cap": 3,
+   "picks_outside_keep_set": 0.2667,
+   "picks_rescued": 0.0312,
+   "picks_dropped": 0.2355,
+   "rescues_on_gpu": 0.0,
+   "cpu_pairs": 126745493,
+   "cpu_pairs_taken_over_by_gpu": 834348,
+   "gpu_peak_gib": [
+    7.597
+   ],
+   "host_peak_gib": [
+    19.922
+   ],
+   "pauses": [
+    0
+   ],
+   "generations": "generations/flip24_q4int_bf16kv_b3482_s42.parquet"
+  },
+  {
+   "name": "flip24_q4int_bf16kv_b3482_s1234",
+   "tag": "lcb_flip24_code-8gb-int4_b3482_s1234_20261129T092006Z",
+   "problems": "flip24",
+   "budget": 3482,
+   "seed": 1234,
+   "code": "this release, q4int backend, before the expert-kernel changes of docs/Q4INT-RUNNING.md",
+   "backend": "q4int",
+   "gpu": "NVIDIA GeForce RTX 3070 Ti, 8 GB, sm_86; Intel i5-6400 (4 cores), 32 GB DDR4-2133, PCIe 3.0 x4",
+   "profile": "code-8gb-int4, the earlier name of code-8gb-q4int; at the time 1,680 bank slots, the token-embedding table on the GPU, the CPU path's default timeout (1,000 us + 150 us per pair)",
+   "kv_cache_dtype": "bfloat16",
+   "max_num_seqs": 1,
+   "bank_slots": 1680,
+   "servers": 1,
+   "solved": 13,
+   "solved_trained": 8,
+   "solved_held_out": 5,
+   "of": 24,
+   "generated_tokens": 1378090,
+   "thinking_tokens": 1335493,
+   "answer_tokens": 42597,
+   "requests_ended_by_hard_nudge": 15,
+   "requests_cut_off_at_cap": 5,
+   "picks_outside_keep_set": 0.2601,
+   "picks_rescued": 0.0306,
+   "picks_dropped": 0.2295,
+   "rescues_on_gpu": 0.0,
+   "cpu_pairs": 128738432,
+   "cpu_pairs_taken_over_by_gpu": 800061,
+   "gpu_peak_gib": [
+    7.597
+   ],
+   "host_peak_gib": [
+    19.789
+   ],
+   "pauses": [
+    0
+   ],
+   "generations": "generations/flip24_q4int_bf16kv_b3482_s1234.parquet"
+  },
+  {
+   "name": "flip24_q4int_fp8kv_b3482_s42",
+   "tag": "lcb_flip24_code-8gb-q4int-fp8_b3482_s42_20261129T233030Z",
+   "problems": "flip24",
+   "budget": 3482,
+   "seed": 42,
+   "code": "this release, q4int backend, before the expert-kernel changes of docs/Q4INT-RUNNING.md",
+   "backend": "q4int",
+   "gpu": "NVIDIA GeForce RTX 3070 Ti, 8 GB, sm_86; Intel i5-6400 (4 cores), 32 GB DDR4-2133, PCIe 3.0 x4",
+   "profile": "code-8gb-q4int-fp8: FP8 KV cache, 2,630 bank slots, two requests at once, the CPU path waiting up to 4,000 us + 500 us per pair",
+   "kv_cache_dtype": "fp8",
+   "max_num_seqs": 2,
+   "bank_slots": 2630,
+   "servers": 1,
+   "solved": 12,
+   "solved_trained": 6,
+   "solved_held_out": 6,
+   "of": 24,
+   "generated_tokens": 1396598,
+   "thinking_tokens": 1338711,
+   "answer_tokens": 57887,
+   "requests_ended_by_hard_nudge": 13,
+   "requests_cut_off_at_cap": 10,
+   "picks_outside_keep_set": 0.2659,
+   "picks_rescued": 0.0315,
+   "picks_dropped": 0.2344,
+   "rescues_on_gpu": 0.059,
+   "cpu_pairs": 72742069,
+   "cpu_pairs_taken_over_by_gpu": 12428,
+   "gpu_peak_gib": [
+    7.581
+   ],
+   "host_peak_gib": [
+    22.463
+   ],
+   "pauses": [
+    23
+   ],
+   "generations": "generations/flip24_q4int_fp8kv_b3482_s42.parquet"
+  },
+  {
+   "name": "flip24_q4int_fp8kv_b3482_s1234",
+   "tag": "lcb_flip24_code-8gb-q4int-fp8_b3482_s1234_20261130T041458Z",
+   "problems": "flip24",
+   "budget": 3482,
+   "seed": 1234,
+   "code": "this release, q4int backend, before the expert-kernel changes of docs/Q4INT-RUNNING.md",
+   "backend": "q4int",
+   "gpu": "NVIDIA GeForce RTX 3070 Ti, 8 GB, sm_86; Intel i5-6400 (4 cores), 32 GB DDR4-2133, PCIe 3.0 x4",
+   "profile": "code-8gb-q4int-fp8: FP8 KV cache, 2,630 bank slots, two requests at once, the CPU path waiting up to 4,000 us + 500 us per pair",
+   "kv_cache_dtype": "fp8",
+   "max_num_seqs": 2,
+   "bank_slots": 2630,
+   "servers": 1,
+   "solved": 15,
+   "solved_trained": 7,
+   "solved_held_out": 8,
+   "of": 24,
+   "generated_tokens": 1376165,
+   "thinking_tokens": 1336773,
+   "answer_tokens": 39392,
+   "requests_ended_by_hard_nudge": 12,
+   "requests_cut_off_at_cap": 3,
+   "picks_outside_keep_set": 0.2664,
+   "picks_rescued": 0.0311,
+   "picks_dropped": 0.2353,
+   "rescues_on_gpu": 0.046,
+   "cpu_pairs": 71218445,
+   "cpu_pairs_taken_over_by_gpu": 10902,
+   "gpu_peak_gib": [
+    7.581
+   ],
+   "host_peak_gib": [
+    23.716
+   ],
+   "pauses": [
+    23
+   ],
+   "generations": "generations/flip24_q4int_fp8kv_b3482_s1234.parquet"
+  },
+  {
+   "name": "flip24_q4int_fp8kv_b3482_s4158",
+   "tag": "lcb_flip24_code-8gb-q4int-fp8_b3482_s4158_20261130T085401Z",
+   "problems": "flip24",
+   "budget": 3482,
+   "seed": 4158,
+   "code": "this release, q4int backend, before the expert-kernel changes of docs/Q4INT-RUNNING.md",
+   "backend": "q4int",
+   "gpu": "NVIDIA GeForce RTX 3070 Ti, 8 GB, sm_86; Intel i5-6400 (4 cores), 32 GB DDR4-2133, PCIe 3.0 x4",
+   "profile": "code-8gb-q4int-fp8: FP8 KV cache, 2,630 bank slots, two requests at once, the CPU path waiting up to 4,000 us + 500 us per pair",
+   "kv_cache_dtype": "fp8",
+   "max_num_seqs": 2,
+   "bank_slots": 2630,
+   "servers": 1,
+   "solved": 15,
+   "solved_trained": 10,
+   "solved_held_out": 5,
+   "of": 24,
+   "generated_tokens": 1368420,
+   "thinking_tokens": 1324027,
+   "answer_tokens": 44393,
+   "requests_ended_by_hard_nudge": 14,
+   "requests_cut_off_at_cap": 3,
+   "picks_outside_keep_set": 0.2667,
+   "picks_rescued": 0.0312,
+   "picks_dropped": 0.2355,
+   "rescues_on_gpu": 0.054,
+   "cpu_pairs": 71682620,
+   "cpu_pairs_taken_over_by_gpu": 12138,
+   "gpu_peak_gib": [
+    7.581
+   ],
+   "host_peak_gib": [
+    23.551
+   ],
+   "pauses": [
+    21
+   ],
+   "generations": "generations/flip24_q4int_fp8kv_b3482_s4158.parquet"
   }
  ]
 }
