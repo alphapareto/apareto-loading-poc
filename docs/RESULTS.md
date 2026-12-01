@@ -308,19 +308,21 @@ Every run, as problems solved of 24 (trained / held out):
 | 56% (5,734) | 10 (7 / 3) | 10 (6 / 4) | 18 (9 / 9) |
 | 63% (6,451) | 14 (10 / 4) | 12 (6 / 6) | 10 (6 / 4) |
 
-- **No trend with the budget, down to 16%.** The correlation of problems solved with the budget over the 27 runs
+- **Roughly level from a budget of around 29% to 34% upwards.** The fitted saturating exponential (below) is within 5% of
+  its level from a budget of 33% and within 10% from 25%. Even over the wider range from 16% up, a trend cannot
+  be shown: the correlation of problems solved with the budget over the 27 runs
   from 16% up is 0.11. Straight lines fitted to those 27 runs rise by 0.19 ± 0.33 problems per 10
   points of budget for all 24, by 0.20 ± 0.24 for the trained problems and by −0.01 ± 0.23 for the held-out ones;
   against the picks computed the slopes are 0.22 ± 0.39, 0.22 ± 0.29 and −0.01 ± 0.28. Every slope is smaller than
   its standard error. The lowest mean is at 20% (9.7), the highest at 24% (13.7), and 16% (11.0) lies between the means at
   49% and 34%. Single runs range from 7 to 18 solved; the spread between seeds at one budget is larger than the
   spread between the budget means.
-- **Below 16% the score falls.** 12% and 8% both solve 6.0 ± 2.6 of 24, about half of what the budgets from 16%
+- **Below that the score declines, steeply under 16%.** 12% and 8% both solve 6.0 ± 2.6 of 24, about half of what the budgets from 16%
   up solve (9.7 to 13.7), and all six of their runs are below the lowest budget mean above them. On seed 42 alone, 6%
-  solves 5 and 4% solves 2, with no held-out problem solved at 4%. The step lies between 16% and 12%: at 16% the
+  solves 5 and 4% solves 2, with no held-out problem solved at 4%. The largest drop between neighbouring budgets is from 16% to 12%: at 16% the
   three seeds gave 7, 13 and 13, at 12% they gave 9, 5 and 4. With three seeds a side this is a difference of 5
-  problems against a standard error of about 2.5, so where exactly the step lies is not settled; that 4% has
-  collapsed is.
+  problems against a standard error of about 2.5, so the means alone do not settle where the decline starts; that 4%
+  has collapsed is settled.
 - **The shape is a rise that levels off, and the runs cannot say which one.** The figure draws two shapes fitted
   to the 35 single runs. A saturating exponential, `level × (1 − exp(−budget / scale))`, gives for all 24 problems
   a level of 12.0 solved and a scale of 10.9 budget points: 90% of the level at a budget of 25%, 95% at 33%. For

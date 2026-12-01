@@ -13,12 +13,12 @@ router's picks fall inside the set, 3% are restored by the rule, and 26% are nev
 What the benchmark shows about the prediction itself, and what it does not, is
 [stated below](#what-the-benchmark-does-not-show).
 
-![Problems solved against the share of experts kept: the score rises steeply up to a budget of about 20% and is level from there to 63%](docs/img/budget_curve.png)
+![Problems solved against the share of experts kept: the score is roughly level from a budget of about 30% up to 63% and declines below it](docs/img/budget_curve.png)
 
 The main result in one picture: 24 benchmark problems run at thirteen budgets from 4% to 63% of the experts. The
-score is level from about a quarter of the experts upwards and falls below that. The whole benchmark, at a half
-and at a third of the experts, is [below](#the-evidence); every budget of this graph is in
-[docs/RESULTS.md](docs/RESULTS.md#other-budgets-24-problems).
+score stays roughly level down to around 29% to 34% of the experts and declines below that, steeply under 16%.
+The whole benchmark, at a half and at a third of the experts, is [below](#the-evidence); every budget of this
+graph is in [docs/RESULTS.md](docs/RESULTS.md#other-budgets-24-problems).
 
 ## Why it matters
 
@@ -72,8 +72,8 @@ in the benchmark client. The six runs at 49% average 128.8 problems, against 129
 
 **A third of the experts is enough on this benchmark.** With the budget set to 34% (3,482 experts), the same
 three seeds solve 128.7 of 175: 69.7 of the held-out and 59.0 of the trained problems. At that budget 26% of
-the router's picks are never computed, against 15% at 49%. On a 24-problem subset the score stays flat down to
-a budget of 16% and falls below it ([docs/RESULTS.md](docs/RESULTS.md#other-budgets-24-problems)).
+the router's picks are never computed, against 15% at 49%. On a 24-problem subset the score stays roughly level
+down to a budget of around 29% to 34% and declines below it, steeply under 16% ([docs/RESULTS.md](docs/RESULTS.md#other-budgets-24-problems)).
 
 The differences are inside the seed-to-seed spread of about 8 problems. The score holds on prompts the
 predictor has not seen as well as on those it has. [docs/RESULTS.md](docs/RESULTS.md) has every seed and how
